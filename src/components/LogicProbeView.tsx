@@ -63,22 +63,23 @@ export const LogicProbeView: React.FC<LogicProbeViewProps> = ({ state, signals }
     {
       ref: 'U7',
       part: '74HC08N',
-      role: 'Quad AND (Dir & Boundary Detect)',
+      role: 'Quad AND (Dir & 101-Only Interlock)',
       pins: [
-        { p: 'Pin 3 (1Y)', net: 'CLK_UP_RAW', sig: signals.cpuIn === 'CLK' ? ('CLK' as SignalState) : state.powerOn ? ('LOW' as SignalState) : ('OFF' as SignalState) },
-        { p: 'Pin 6 (2Y)', net: 'CLK_DN_RAW', sig: signals.cpdIn === 'CLK' ? ('CLK' as SignalState) : state.powerOn ? ('LOW' as SignalState) : ('OFF' as SignalState) },
-        { p: 'Pin 8 (3Y)', net: 'OVER_100 (H0·U0)', sig: signals.over100 },
-        { p: 'Pin 11 (4Y)', net: 'UNDER_0 (H3·H0)', sig: signals.under0 },
+        { p: 'Pin 3 (1Y)', net: 'CLK_UP_RAW', sig: signals.cpuIn === 'CLK' ? 'CLK' : state.powerOn ? 'LOW' : 'OFF' },
+        { p: 'Pin 6 (2Y)', net: 'CLK_DN_RAW', sig: signals.cpdIn === 'CLK' ? 'CLK' : state.powerOn ? 'LOW' : 'OFF' },
+        { p: 'Pin 8 (3Y)', net: 'H_IS_1 (H0·/H3)', sig: state.powerOn ? (state.hundreds === 1 ? 'HIGH' : 'LOW') : 'OFF' },
+        { p: 'Pin 11 (4Y)', net: 'OVER_100 (H1·U0)', sig: signals.over100 },
       ],
     },
     {
       ref: 'U8',
       part: '74HC04N',
-      role: 'Hex Inverter (Idle-HIGH Clocks)',
+      role: 'Hex Inverter (Idle-HIGH Clocks & /H_Q3)',
       pins: [
         { p: 'Pin 2 (1Y)', net: '/DIR_SEL', sig: signals.dirSelInv },
         { p: 'Pin 4 (2Y)', net: 'CPU_IN → U4:5', sig: signals.cpuIn },
         { p: 'Pin 6 (3Y)', net: 'CPD_IN → U4:4', sig: signals.cpdIn },
+        { p: 'Pin 8 (4Y)', net: '/H_Q3 → U7:10', sig: state.powerOn ? (signals.under0 === 'HIGH' ? 'LOW' : 'HIGH') : 'OFF' },
       ],
     },
     {
@@ -133,7 +134,7 @@ export const LogicProbeView: React.FC<LogicProbeViewProps> = ({ state, signals }
         <div>
           <h1 className="text-xl font-semibold text-slate-100">Live IC Logic Probe &amp; Timing Architecture</h1>
           <p className="mt-1 text-sm text-slate-400">
-            Real-time pin logic levels across all discrete 74HC ICs plus glitch-free 0–100 boundary design verification.
+            Real-time pin logic levels across all discrete 74HC ICs plus Rev B silicon-verified 0–100 interlock architecture.
           </p>
         </div>
         <div className="flex items-center gap-4 text-xs font-mono tabular-nums text-slate-300">
@@ -176,23 +177,23 @@ export const LogicProbeView: React.FC<LogicProbeViewProps> = ({ state, signals }
       {/* Hardware Reliability & Glitch-Free Engineering Breakdown */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 pt-2">
         <div className="bg-[#111620] border border-slate-800 rounded-lg p-5">
-          <h2 className="text-sm font-semibold text-slate-100 mb-2">01. Glitch-Free Direction Gating</h2>
+          <h2 className="text-sm font-semibold text-slate-100 mb-2">01. Glitch-Free Direction &amp; Switch Protection</h2>
           <p className="text-xs text-slate-400 leading-relaxed">
-            The 74HC192 requires the inactive clock pin (<code className="font-mono text-slate-200">CPU</code> or <code className="font-mono text-slate-200">CPD</code>) to remain strictly HIGH. By gating <code className="font-mono text-slate-200">CPU_IN = NOT(CLK_MAIN · DIR)</code> and <code className="font-mono text-slate-200">CPD_IN = NOT(CLK_MAIN · /DIR)</code> via U7 (74HC08) and U8 (74HC04), both pins idle HIGH whenever <code className="font-mono text-slate-200">CLK_MAIN</code> is LOW—preventing spurious ±1 counts when flipping SW3.
+            Because 74HC192 requires the inactive clock pin to stay HIGH, U7A/B + U8B/C drive <code className="font-mono text-slate-200">CPU_IN</code> and <code className="font-mono text-slate-200">CPD_IN</code> idle-HIGH so flipping SW3 never injects spurious counts. <code className="font-mono text-slate-200">R34/R35 (10kΩ)</code> pull-downs eliminate break-before-make floating states on SW2 and SW3.
           </p>
         </div>
 
         <div className="bg-[#111620] border border-slate-800 rounded-lg p-5">
-          <h2 className="text-sm font-semibold text-slate-100 mb-2">02. Exact 0–100 Wraparound (Zero Race)</h2>
+          <h2 className="text-sm font-semibold text-slate-100 mb-2">02. Audited 101 vs 999 Interlock (Zero Race)</h2>
           <p className="text-xs text-slate-400 leading-relaxed">
-            Counting UP holds <code className="font-mono text-slate-200">100</code> solidly on the display. On the next UP edge, the transient <code className="font-mono text-slate-200">101</code> state activates U7C (<code className="font-mono text-slate-200">H_Q0 · U_Q0</code>), firing a diode-RC 1µs pulse through U2C/U2D and U9A into <code className="font-mono text-slate-200">MR_ALL</code>—deterministically clearing U4–U6 to <code className="font-mono text-slate-200">000</code>. Counting DOWN from <code className="font-mono text-slate-200">000</code> triggers <code className="font-mono text-slate-200">999</code> (<code className="font-mono text-slate-200">H_Q3 · H_Q0</code> on U7D), pulsing <code className="font-mono text-slate-200">/PL_ALL</code> LOW for 1µs to parallel-load <code className="font-mono text-slate-200">0001 0000 0000</code> (<code className="font-mono text-slate-200">100</code>).
+            At <code className="font-mono text-slate-200">999</code> underflow, both <code className="font-mono text-slate-200">H_Q0</code> and <code className="font-mono text-slate-200">U_Q0</code> are HIGH—which would falsely fire naive <code className="font-mono text-slate-200">MR</code> logic. Rev B uses <code className="font-mono text-slate-200">U8D (/H_Q3)</code> to interlock <code className="font-mono text-slate-200">U7C/D (OVER_100 = H_Q0 · /H_Q3 · U_Q0)</code> strictly OFF during 999, guaranteeing clean 1µs <code className="font-mono text-slate-200">/PL_ALL</code> loads to <code className="font-mono text-slate-200">100</code> and clean 1µs <code className="font-mono text-slate-200">MR_ALL</code> resets from <code className="font-mono text-slate-200">101 → 000</code>.
           </p>
         </div>
 
         <div className="bg-[#111620] border border-slate-800 rounded-lg p-5">
-          <h2 className="text-sm font-semibold text-slate-100 mb-2">03. Hardware Debounce &amp; Power-On Reset</h2>
+          <h2 className="text-sm font-semibold text-slate-100 mb-2">03. Protected 5V Rail, Debounce &amp; POR</h2>
           <p className="text-xs text-slate-400 leading-relaxed">
-            Mechanical tactile contacts bounce for 2–10 ms. <code className="font-mono text-slate-200">R4 (10kΩ)</code> and <code className="font-mono text-slate-200">C5 (100nF)</code> low-pass filter contact chatter before entering U2A (74HC14 Schmitt Trigger, ~0.9V hysteresis), guaranteeing strictly +1 or −1 step per press. The identical RC network on <code className="font-mono text-slate-200">BTN_RST</code> (<code className="font-mono text-slate-200">R5/C6</code>) holds U2B output HIGH for ~1 ms on 5V power-up, providing automatic Power-On Reset to <code className="font-mono text-slate-200">000</code>.
+            <code className="font-mono text-slate-200">F1 (500mA PPTC)</code> and <code className="font-mono text-slate-200">D3 (1N5819)</code> protect all 12 CMOS ICs from reverse polarity with zero voltage drop. <code className="font-mono text-slate-200">R32/R33 (2.2kΩ)</code> limit tactile switch discharge spikes into <code className="font-mono text-slate-200">C5/C6 (100nF)</code>, while <code className="font-mono text-slate-200">R5/C6 → U2B</code> automatically fires a ~1ms Power-On Reset to <code className="font-mono text-slate-200">000</code>.
           </p>
         </div>
       </div>

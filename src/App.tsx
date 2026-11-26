@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Download } from 'lucide-react';
 import {
   CircuitState,
@@ -8,12 +8,21 @@ import {
 } from './engine/circuitEngine';
 import { PcbCanvas } from './components/PcbCanvas';
 import { ControlDeck } from './components/ControlDeck';
-import { LogicProbeView } from './components/LogicProbeView';
-import { BomView } from './components/BomView';
-import { NetlistView } from './components/NetlistView';
-import { buildStandaloneHtml } from './utils/exportStandaloneHtml';
 
-type WorkspaceTab = 'simulator' | 'probe' | 'bom' | 'netlist';
+const LogicProbeView = lazy(() =>
+  import('./components/LogicProbeView').then((m) => ({ default: m.LogicProbeView }))
+);
+const BomView = lazy(() =>
+  import('./components/BomView').then((m) => ({ default: m.BomView }))
+);
+const NetlistView = lazy(() =>
+  import('./components/NetlistView').then((m) => ({ default: m.NetlistView }))
+);
+const KicadExportView = lazy(() =>
+  import('./components/KicadExportView').then((m) => ({ default: m.KicadExportView }))
+);
+
+type WorkspaceTab = 'simulator' | 'probe' | 'bom' | 'netlist' | 'kicad';
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<WorkspaceTab>('simulator');
@@ -313,15 +322,8 @@ export default function App() {
     setState((prev) => ({ ...prev, displayColor: color }));
   }, []);
 
-  const handleExportStandaloneHtml = useCallback(() => {
-    const html = buildStandaloneHtml();
-    const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'logicbench-0-100-pcb-simulator.html';
-    a.click();
-    URL.revokeObjectURL(url);
+  const handleDownloadKicadZip = useCallback(() => {
+    void import('./utils/kicadExporter').then((m) => m.downloadKicadProjectZip());
   }, []);
 
   // Keyboard shortcuts
@@ -350,19 +352,25 @@ export default function App() {
     { id: 'probe', label: 'Logic Probe' },
     { id: 'bom', label: 'Bill of Materials' },
     { id: 'netlist', label: 'Pin-by-Pin Netlist' },
+    { id: 'kicad', label: 'KiCad Export' },
   ];
 
   return (
     <div className="min-h-screen flex flex-col workbench-grid text-slate-100">
       {/* Strict 3-Zone Top Bar Contract */}
       <header className="sticky top-0 z-30 flex items-center justify-between gap-8 px-6 py-3.5 bg-[#0E131D]/95 backdrop-blur-sm border-b border-slate-800">
-        {/* Zone 1: Single text element wordmark */}
+        {/* Zone 1: Compact stacked brand wordmark */}
         <button
           type="button"
           onClick={() => setActiveTab('simulator')}
-          className="text-base font-bold tracking-tight text-slate-100 hover:text-amber-400 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          className="flex flex-col items-start leading-tight text-left group shrink-0 cursor-pointer"
         >
-          LogicBench 0–100
+          <span className="text-sm font-bold tracking-tight text-slate-100 group-hover:text-amber-400 transition-colors whitespace-nowrap">
+            BCD Counter Project
+          </span>
+          <span className="text-[11px] font-medium text-slate-400 whitespace-nowrap">
+            Muhammad Mahran (TH-3)
+          </span>
         </button>
 
         {/* Zone 2: 4 clean single-line navigation links */}
@@ -390,11 +398,11 @@ export default function App() {
         <div className="flex items-center shrink-0">
           <button
             type="button"
-            onClick={handleExportStandaloneHtml}
+            onClick={handleDownloadKicadZip}
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-md text-xs font-semibold bg-amber-500 text-slate-950 hover:bg-amber-400 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Download className="w-3.5 h-3.5 shrink-0" />
-            Export HTML
+            Download KiCad ZIP
           </button>
         </div>
       </header>
@@ -438,9 +446,20 @@ export default function App() {
           </div>
         )}
 
-        {activeTab === 'probe' && <LogicProbeView state={state} signals={signals} />}
-        {activeTab === 'bom' && <BomView />}
-        {activeTab === 'netlist' && <NetlistView />}
+        {activeTab !== 'simulator' && (
+          <Suspense
+            fallback={
+              <div className="max-w-[1360px] mx-auto px-6 py-12 text-xs font-mono text-slate-400">
+                Loading workspace module…
+              </div>
+            }
+          >
+            {activeTab === 'probe' && <LogicProbeView state={state} signals={signals} />}
+            {activeTab === 'bom' && <BomView />}
+            {activeTab === 'netlist' && <NetlistView />}
+            {activeTab === 'kicad' && <KicadExportView />}
+          </Suspense>
+        )}
       </main>
     </div>
   );

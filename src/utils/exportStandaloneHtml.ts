@@ -20,13 +20,15 @@ export function buildStandaloneHtml(): string {
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>LogicBench 0-100 — Standalone PCB &amp; Digital Logic Simulator</title>
+<title>BCD Counter Project — Muhammad Mahran (TH-3)</title>
 <style>
   * { box-sizing: border-box; }
   body { margin: 0; font-family: system-ui, -apple-system, Segoe UI, sans-serif; background: #0B0E14; color: #F1F5F9; }
   .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-variant-numeric: tabular-nums; }
-  header { display: flex; align-items: center; justify-content: space-between; padding: 14px 24px; border-bottom: 1px solid #1E293B; background: #0E131D; }
-  .brand { font-weight: 700; font-size: 16px; letter-spacing: -0.01em; }
+  header { display: flex; align-items: center; justify-content: space-between; padding: 12px 24px; border-bottom: 1px solid #1E293B; background: #0E131D; }
+  .brand { display: flex; flex-direction: column; line-height: 1.2; }
+  .brand-title { font-weight: 700; font-size: 14px; letter-spacing: -0.01em; }
+  .brand-sub { font-size: 11px; color: #94A3B8; font-weight: 500; }
   nav { display: flex; gap: 20px; }
   nav button { background: none; border: none; color: #94A3B8; font-size: 13px; font-weight: 600; cursor: pointer; padding: 4px 0; border-bottom: 2px solid transparent; }
   nav button.active { color: #F59E0B; border-bottom-color: #F59E0B; }
@@ -51,7 +53,10 @@ export function buildStandaloneHtml(): string {
 </head>
 <body>
 <header>
-  <div class="brand">LogicBench 0–100 Standalone Simulator</div>
+  <div class="brand">
+    <span class="brand-title">BCD Counter Project</span>
+    <span class="brand-sub">Muhammad Mahran (TH-3)</span>
+  </div>
   <nav>
     <button class="active" onclick="showTab('sim', this)">PCB Simulator</button>
     <button onclick="showTab('bom', this)">Bill of Materials</button>

@@ -797,7 +797,7 @@ export const PcbCanvas: React.FC<PcbCanvasProps> = ({
             fontSize={9.5}
             fontFamily="IBM Plex Mono, monospace"
           >
-            FR-4 1.6MM · ENIG GOLD
+            180×125MM · FR-4 1.6MM · REV B
           </text>
 
           {/* Silkscreen Functional Stage Boxes */}
@@ -976,6 +976,33 @@ export const PcbCanvas: React.FC<PcbCanvasProps> = ({
             </text>
             <text x={0} y={-11} textAnchor="middle" fill="#F8FAFC" fontSize={8.5} fontFamily="IBM Plex Mono, monospace">
               C2 100nF
+            </text>
+          </g>
+
+          {/* F1: 500mA PPTC Resettable Polyfuse + D3: 1N5819 Reverse Polarity Protection */}
+          <g
+            transform="translate(56, 174)"
+            className="cursor-crosshair"
+            onMouseEnter={() =>
+              setProbe({
+                net: 'F1 (500mA PPTC) + D3 (1N5819)',
+                signal: signals.vcc,
+                detail: '5V overcurrent polyfuse & reverse-polarity crowbar diode (0V drop)',
+              })
+            }
+            onMouseLeave={() => setProbe(null)}
+          >
+            <rect x={-10} y={-6} width={20} height={12} rx={3} fill="#D97706" stroke="#FDE68A" strokeWidth={0.9} />
+            <text x={0} y={2.5} textAnchor="middle" fill="#1E1B18" fontSize={6.5} fontFamily="IBM Plex Mono, monospace" fontWeight={700}>
+              500mA
+            </text>
+            <text x={0} y={-10} textAnchor="middle" fill="#F8FAFC" fontSize={8} fontFamily="IBM Plex Mono, monospace">
+              F1 PPTC
+            </text>
+            <rect x={-10} y={22} width={20} height={7} rx={2} fill="#1E293B" stroke="#94A3B8" strokeWidth={0.8} />
+            <rect x={-7} y={22} width={3.5} height={7} fill="#CBD5E1" />
+            <text x={0} y={39} textAnchor="middle" fill="#E2E8F0" fontSize={7.5} fontFamily="IBM Plex Mono, monospace">
+              D3 1N5819
             </text>
           </g>
 
@@ -1289,7 +1316,7 @@ export const PcbCanvas: React.FC<PcbCanvasProps> = ({
             subtitle="HEX INV"
             powered={state.powerOn}
             onHover={setProbe}
-            probeDetail="U8A: /DIR · U8B: CPU_IN (idle HIGH) · U8C: CPD_IN (idle HIGH)"
+            probeDetail="U8A: /DIR · U8B/C: Idle-HIGH CPU_IN & CPD_IN · U8D: /H_Q3 (999 MR interlock)"
           />
 
           {/* U7: 74HC08N (Quad AND Gate) */}
@@ -1302,7 +1329,7 @@ export const PcbCanvas: React.FC<PcbCanvasProps> = ({
             subtitle="QUAD AND"
             powered={state.powerOn}
             onHover={setProbe}
-            probeDetail="U7A/B: Dir clock gate · U7C: OVER_100 (H0&U0) · U7D: UNDER_0 (H3&H0)"
+            probeDetail="U7A/B: Dir clock gate · U7C: H_IS_1 (H0·/H3) · U7D: OVER_100 (H_IS_1·U0, 101-only)"
           />
 
           {/* U9: 74HC32N (Quad OR Gate) */}

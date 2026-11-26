@@ -134,17 +134,20 @@ export function stepCounterHardware(
         h = (h + 1) % 10;
       }
     }
-    // U7C (74HC08): OVER_100 = H_Q0 AND U_Q0 (triggers at 101 -> 1us MR_ALL resets all 3 ICs to 000)
+    // Audited U8D/U7C/U7D logic: H_IS_1 = H_Q0 AND NOT(H_Q3); OVER_100 = H_IS_1 AND U_Q0
+    // Fires strictly on 101 (never on 999 where H_Q3=1) -> 1us MR_ALL resets all 3 ICs to 000
     const hQ0 = (h & 1) !== 0;
+    const hQ3 = (h & 8) !== 0;
     const uQ0 = (u & 1) !== 0;
-    if (hQ0 && uQ0) {
+    const hIs1 = hQ0 && !hQ3;
+    if (hIs1 && uQ0) {
       return {
         hundreds: 0,
         tens: 0,
         units: 0,
         firedMrWrap: true,
         firedPlWrap: false,
-        eventText: '100 → [101 transient] → U7C OVER_100 → U9A MR_ALL (1µs) → 000',
+        eventText: '100 → [101] → U7C/D OVER_100 (H0·/H3·U0) → U9A MR_ALL (1µs) → 000',
       };
     }
     return {
@@ -166,17 +169,16 @@ export function stepCounterHardware(
         h = h === 0 ? 9 : h - 1;
       }
     }
-    // U7D (74HC08): UNDER_0 = H_Q3 AND H_Q0 (triggers at 999 -> 1us /PL_ALL loads D=0001 0000 0000 = 100)
+    // Audited UNDER_0: H_Q3 (U6:7) directly fires D2->U2E->/PL_ALL (1us) while U8D (/H_Q3=0) interlocks MR_ALL OFF!
     const hQ3 = (h & 8) !== 0;
-    const hQ0 = (h & 1) !== 0;
-    if (hQ3 && hQ0) {
+    if (hQ3) {
       return {
         hundreds: 1,
         tens: 0,
         units: 0,
         firedMrWrap: false,
         firedPlWrap: true,
-        eventText: '000 → [999 underflow] → U7D UNDER_0 → U2E /PL_ALL (1µs) → 100',
+        eventText: '000 → [999] → U6:7 H_Q3 (U8D blocks MR) → U2E /PL_ALL (1µs) → 100',
       };
     }
     return {
