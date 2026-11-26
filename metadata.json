@@ -1,0 +1,8 @@
+{
+  "name": "LogicBench 0-100 — PCB & Digital Logic Simulator",
+  "description": "Electrically accurate 2D PCB and discrete 74HC digital logic simulator for a 0 to 100 Up/Down counter with live signal trace probing, BOM, and pin-by-pin netlist.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
