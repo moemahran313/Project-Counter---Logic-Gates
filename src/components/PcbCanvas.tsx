@@ -1,6 +1,7 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
+  Box,
   Eye,
   EyeOff,
   Maximize2,
@@ -12,7 +13,7 @@ import {
   Ruler,
   Scan,
 } from 'lucide-react';
-import { CircuitState, DerivedSignals, SignalState } from '../engine/circuitEngine';
+import { CircuitState, DerivedSignals } from '../engine/circuitEngine';
 import {
   BOARD_H_MM,
   BOARD_W_MM,
@@ -23,16 +24,22 @@ import {
   getLocalPads,
   routePcbGeometry,
 } from '../utils/pcbBoardData';
+import {
+  ProbeInfo,
+  StageBackdrop,
+  getComponentDetail,
+  getNetDetail,
+  getNetSignal,
+  getResistorBands,
+} from '../utils/pcbProbeHelpers';
 import type { UiLocale } from '../utils/i18n';
 import type { ThemeMode } from '../utils/theme';
 
-export type StageBackdrop = 'slate' | 'esd' | 'obsidian' | 'blueprint';
+export type { ProbeInfo, StageBackdrop };
 
-export interface ProbeInfo {
-  net: string;
-  signal: SignalState;
-  detail: string;
-}
+const PcbBoardInspector3D = lazy(() =>
+  import('./PcbBoardInspector3D').then((m) => ({ default: m.PcbBoardInspector3D }))
+);
 
 const MIN_ZOOM = 0.85;
 const MAX_ZOOM = 5.0;
@@ -64,245 +71,7 @@ interface PcbCanvasProps {
   onChangeFreq: (hz: number) => void;
 }
 
-const SEG_INDEX_MAP: Record<string, number> = {
-  A: 0,
-  B: 1,
-  C: 2,
-  D: 3,
-  E: 4,
-  F: 5,
-  G: 6,
-};
 
-function getResistorBands(value: string): [string, string, string, string] {
-  switch (value) {
-    case '330R':
-      return ['#EA580C', '#EA580C', '#7C2D12', '#CA8A04']; // Orange-Orange-Brown-Gold
-    case '1k':
-      return ['#7C2D12', '#111827', '#DC2626', '#CA8A04']; // Brown-Black-Red-Gold
-    case '2.2k':
-      return ['#DC2626', '#DC2626', '#DC2626', '#CA8A04']; // Red-Red-Red-Gold
-    case '3.3k':
-      return ['#EA580C', '#EA580C', '#DC2626', '#CA8A04']; // Orange-Orange-Red-Gold
-    case '10k':
-    default:
-      return ['#7C2D12', '#111827', '#EA580C', '#CA8A04']; // Brown-Black-Orange-Gold
-  }
-}
-
-function getNetSignal(netName: string, state: CircuitState, signals: DerivedSignals): SignalState {
-  if (netName === '+5V_IN' || netName === '+5V_FUSED') return 'HIGH';
-  if (!state.powerOn) return 'OFF';
-
-  switch (netName) {
-    case 'VCC':
-      return signals.vcc;
-    case 'GND':
-      return 'LOW';
-    case 'LED1_A':
-      return signals.ledPwr ? 'HIGH' : 'LOW';
-    case 'LED2_A':
-    case 'MODE_SEL':
-      return signals.modeSel;
-    case 'LED3_A':
-    case 'CLK_MAIN':
-      return signals.clkMain;
-    case 'LED4_A':
-    case 'DIR_SEL':
-      return signals.dirSel;
-    case '/DIR_SEL':
-      return signals.dirSelInv;
-    case 'CLK_AUTO':
-    case 'TIM_CAP':
-    case 'TIM_DISCH':
-    case 'TIM_POT':
-    case 'TIM_CONT':
-      return signals.clkAuto;
-    case 'CLK_MANUAL':
-      return signals.clkManual;
-    case 'BTN_CLK_RAW':
-    case 'BTN_CLK_FILT':
-      return state.btnClkPressed ? 'LOW' : 'HIGH';
-    case 'BTN_RST_RAW':
-    case 'BTN_RST_FILT':
-      return state.btnRstPressed ? 'LOW' : 'HIGH';
-    case 'RST_PULSE':
-      return signals.rstPulse;
-    case 'CLK_UP_RAW':
-      return signals.clkMain === 'CLK' && state.dirUp ? 'CLK' : 'LOW';
-    case 'CLK_DN_RAW':
-      return signals.clkMain === 'CLK' && !state.dirUp ? 'CLK' : 'LOW';
-    case 'CPU_IN':
-      return signals.cpuIn;
-    case 'CPD_IN':
-      return signals.cpdIn;
-    case 'U4_TCU':
-      return signals.u4Tcu;
-    case 'U4_TCD':
-      return signals.u4Tcd;
-    case 'U5_TCU':
-      return signals.u5Tcu;
-    case 'U5_TCD':
-      return signals.u5Tcd;
-    case '/H_Q3':
-      return !signals.hBits[3] ? 'HIGH' : 'LOW';
-    case 'H_IS_1':
-      return signals.hBits[0] && !signals.hBits[3] ? 'HIGH' : 'LOW';
-    case 'OVER_100':
-    case 'STR_MR_RC':
-    case 'MR_AUTO':
-      return signals.over100;
-    case '/MR_AUTO':
-      return signals.mrAuto === 'HIGH' ? 'LOW' : 'HIGH';
-    case 'MR_ALL':
-      return signals.mrAll;
-    case 'STR_PL_RC':
-      return signals.under0;
-    case '/PL_ALL':
-      return signals.plAll;
-    default:
-      break;
-  }
-
-  // BCD bits: H_Q0..3, T_Q0..3, U_Q0..3
-  if (netName.length === 4 && netName[1] === '_' && netName[2] === 'Q') {
-    const bitIdx = parseInt(netName[3], 10);
-    if (bitIdx >= 0 && bitIdx <= 3) {
-      if (netName[0] === 'H') return signals.hBits[bitIdx] ? 'HIGH' : 'LOW';
-      if (netName[0] === 'T') return signals.tBits[bitIdx] ? 'HIGH' : 'LOW';
-      if (netName[0] === 'U') return signals.uBits[bitIdx] ? 'HIGH' : 'LOW';
-    }
-  }
-
-  // 7-Segment drive & anode nets: DS1_A..G, DS1_DRV_A..G, DS2_..., DS3_...
-  if (netName.startsWith('DS')) {
-    const digit = netName[2];
-    const segLetter = netName[netName.length - 1];
-    const segIdx = SEG_INDEX_MAP[segLetter];
-    if (segIdx !== undefined) {
-      if (digit === '1') return signals.hSegs[segIdx] ? 'HIGH' : 'LOW';
-      if (digit === '2') return signals.tSegs[segIdx] ? 'HIGH' : 'LOW';
-      if (digit === '3') return signals.uSegs[segIdx] ? 'HIGH' : 'LOW';
-    }
-  }
-
-  return 'LOW';
-}
-
-function getNetDetail(netName: string, state: CircuitState): string {
-  switch (netName) {
-    case '+5V_IN':
-      return 'J1 DC barrel jack input (+5V unregulated entry before F1 polyfuse)';
-    case '+5V_FUSED':
-      return '500mA PPTC protected 5V rail entering SW1 main power switch';
-    case 'VCC':
-      return 'Main +5V DC CMOS power distribution bus feeding U1–U12 & pull-ups';
-    case 'GND':
-      return 'Continuous B.Cu copper ground plane & M3 mounting holes';
-    case 'CLK_AUTO':
-      return `U1 NE555P Pin 3 astable clock output (${state.freqHz.toFixed(1)} Hz) → U3:3`;
-    case 'CLK_MANUAL':
-      return 'U2A 74HC14N debounced manual step pulse → U3:2 (74HC157 1A)';
-    case 'MODE_SEL':
-      return 'SW2 Auto/Manual selector → U3:1 (74HC157 S) & R6/LED2 (Yellow)';
-    case 'CLK_MAIN':
-      return 'U3:4 selected system clock → LED3 (Blue) & U7A/U7B direction gates';
-    case 'DIR_SEL':
-      return 'SW3 Up/Down selector → LED4 (Red), U8A inverter & U7A UP gate';
-    case '/DIR_SEL':
-      return 'U8A inverted direction select → U7B DOWN clock enable gate';
-    case 'CPU_IN':
-      return 'U8B idle-HIGH Count-Up clock → U4:5 (Units 74HC192 CPU)';
-    case 'CPD_IN':
-      return 'U8C idle-HIGH Count-Down clock → U4:4 (Units 74HC192 CPD)';
-    case 'U4_TCU':
-      return 'Units terminal carry (U4:12) → Tens Count-Up clock (U5:5)';
-    case 'U4_TCD':
-      return 'Units terminal borrow (U4:13) → Tens Count-Down clock (U5:4)';
-    case 'U5_TCU':
-      return 'Tens terminal carry (U5:12) → Hundreds Count-Up clock (U6:5)';
-    case 'U5_TCD':
-      return 'Tens terminal borrow (U5:13) → Hundreds Count-Down clock (U6:4)';
-    case 'OVER_100':
-      return 'U7D (H0·/H3·U0) detects transient 101 → D1/R30/C7 1µs MR stretcher';
-    case 'MR_ALL':
-      return 'U9A (MR_AUTO OR RST_PULSE) → U4, U5, U6 Pin 14 active-HIGH Master Reset';
-    case '/PL_ALL':
-      return 'U2E stretched active-LOW Parallel Load → U4, U5, U6 Pin 11 (loads 100)';
-    case 'RST_PULSE':
-      return 'U2B debounced BTN_RST / Power-On Reset pulse → U9A Pin 2';
-    default:
-      if (netName.startsWith('DS')) return `7-segment display anode bus (${netName})`;
-      if (netName.includes('_Q')) return `4-bit BCD counter output bus (${netName})`;
-      return `Routed 2-layer copper net (${netName})`;
-  }
-}
-
-function getComponentDetail(comp: PlacedComponent, state: CircuitState, signals: DerivedSignals): ProbeInfo {
-  const poweredSig: SignalState = state.powerOn ? 'HIGH' : 'OFF';
-  switch (comp.ref) {
-    case 'J1':
-      return { net: 'J1 (PJ-002A 5V DC Jack)', signal: 'HIGH', detail: 'Center-positive 5.5×2.1mm 5V DC power input' };
-    case 'F1':
-      return { net: 'F1 (500mA PPTC Polyfuse)', signal: 'HIGH', detail: 'Resettable overcurrent protection in series with +5V input' };
-    case 'SW1':
-      return { net: 'SW1 (Main Power Switch)', signal: poweredSig, detail: `Click on PCB to toggle 5V rail · Currently ${state.powerOn ? 'ON (5.0V)' : 'OFF (0V)'}` };
-    case 'SW2':
-      return { net: 'SW2 (Clock Mode Switch)', signal: signals.modeSel, detail: `Click on PCB to toggle · Currently ${state.modeAuto ? 'AUTO (NE555)' : 'MANUAL (BTN_CLK)'}` };
-    case 'SW3':
-      return { net: 'SW3 (Direction Switch)', signal: signals.dirSel, detail: `Click on PCB to toggle · Currently ${state.dirUp ? 'UP (000→100)' : 'DOWN (100→000)'}` };
-    case 'RV1':
-      return { net: `RV1 (100kΩ Speed Trimmer · ${signals.rv1Kohm.toFixed(1)} kΩ)`, signal: signals.clkAuto, detail: `Click on PCB to step NE555 preset · Currently ${state.freqHz.toFixed(1)} Hz` };
-    case 'BTN_CLK':
-      return { net: 'BTN_CLK (Manual Step Push Button)', signal: signals.clkManual, detail: 'Press on PCB to inject single debounced clock pulse (in Manual mode)' };
-    case 'BTN_RST':
-      return { net: 'BTN_RST (Master Reset Push Button)', signal: signals.rstPulse, detail: 'Press on PCB to force U4, U5, U6 asynchronously to 000' };
-    case 'U1':
-      return { net: 'U1 (NE555P Astable Timer)', signal: signals.clkAuto, detail: `Generating ${state.freqHz.toFixed(1)} Hz square wave on Pin 3 (CLK_AUTO)` };
-    case 'U2':
-      return { net: 'U2 (74HC14N Hex Schmitt Trigger)', signal: poweredSig, detail: 'U2A/B debounce buttons + POR; U2C–E stretch MR & /PL pulses to 1µs' };
-    case 'U3':
-      return { net: 'U3 (74HC157N Quad 2:1 Mux)', signal: signals.clkMain, detail: `Routes ${state.modeAuto ? 'NE555 CLK_AUTO' : 'BTN_CLK MANUAL'} to CLK_MAIN (Pin 4)` };
-    case 'U4':
-      return { net: `U4 (74HC192N Units Counter = ${state.units})`, signal: poweredSig, detail: `BCD=${signals.uBits.map((b) => (b ? '1' : '0')).reverse().join('')} · Preset D=0000` };
-    case 'U5':
-      return { net: `U5 (74HC192N Tens Counter = ${state.tens})`, signal: poweredSig, detail: `BCD=${signals.tBits.map((b) => (b ? '1' : '0')).reverse().join('')} · Preset D=0000` };
-    case 'U6':
-      return { net: `U6 (74HC192N Hundreds Counter = ${state.hundreds})`, signal: poweredSig, detail: `BCD=${signals.hBits.map((b) => (b ? '1' : '0')).reverse().join('')} · Preset D0=VCC (loads 1)` };
-    case 'U7':
-      return { net: 'U7 (74HC08N Quad AND Gate)', signal: poweredSig, detail: 'U7A/B direction clock gating · U7C/D strict 101 OVER_100 detector' };
-    case 'U8':
-      return { net: 'U8 (74HC04N Hex Inverter)', signal: poweredSig, detail: 'U8A /DIR · U8B/C idle-HIGH CPU/CPD · U8D /H_Q3 999 interlock' };
-    case 'U9':
-      return { net: 'U9 (74HC32N Quad OR Gate)', signal: signals.mrAll, detail: 'U9A combines MR_AUTO OR RST_PULSE → MR_ALL reset bus' };
-    case 'U10':
-      return { net: `U10 (74HC4511N Units Driver · Digit ${state.units})`, signal: poweredSig, detail: 'BCD-to-7-Segment latch/decoder driving DS3 via R23–R29 (330Ω)' };
-    case 'U11':
-      return { net: `U11 (74HC4511N Tens Driver · Digit ${state.tens})`, signal: poweredSig, detail: 'BCD-to-7-Segment latch/decoder driving DS2 via R16–R22 (330Ω)' };
-    case 'U12':
-      return { net: `U12 (74HC4511N Hundreds Driver · Digit ${state.hundreds})`, signal: poweredSig, detail: 'BCD-to-7-Segment latch/decoder driving DS1 via R9–R15 (330Ω)' };
-    case 'DS1':
-      return { net: `DS1 (5161AS Hundreds = ${state.powerOn ? state.hundreds : '-'})`, signal: poweredSig, detail: 'Common-Cathode 7-Segment LED display driven by U12' };
-    case 'DS2':
-      return { net: `DS2 (5161AS Tens = ${state.powerOn ? state.tens : '-'})`, signal: poweredSig, detail: 'Common-Cathode 7-Segment LED display driven by U11' };
-    case 'DS3':
-      return { net: `DS3 (5161AS Units = ${state.powerOn ? state.units : '-'})`, signal: poweredSig, detail: 'Common-Cathode 7-Segment LED display driven by U10' };
-    case 'LED1':
-      return { net: 'LED1 (Green Power Indicator)', signal: signals.ledPwr ? 'HIGH' : 'OFF', detail: '5V VCC rail indicator through R1 (330Ω)' };
-    case 'LED2':
-      return { net: 'LED2 (Yellow Auto Mode LED)', signal: signals.ledMode ? 'HIGH' : 'LOW', detail: `Lit when SW2 is in AUTO mode (${state.modeAuto ? 'ON' : 'OFF'})` };
-    case 'LED3':
-      return { net: 'LED3 (Blue Clock Pulse LED)', signal: signals.clkMain, detail: 'Flashes in sync with active CLK_MAIN pulses' };
-    case 'LED4':
-      return { net: 'LED4 (Red Count-Up Indicator)', signal: signals.ledDir ? 'HIGH' : 'LOW', detail: `Lit when SW3 is UP (${state.dirUp ? 'ON' : 'OFF'})` };
-    default:
-      return {
-        net: `${comp.ref} (${comp.value})`,
-        signal: poweredSig,
-        detail: `${comp.footprint.split(':')[1] ?? comp.footprint} · Nets: ${Object.values(comp.pins).filter(Boolean).join(', ')}`,
-      };
-  }
-}
 
 /** Photorealistic white-housing 5161AS 7-segment LED display matching top-down KiCad render */
 const RealisticSeg7: React.FC<{
@@ -728,6 +497,7 @@ export const PcbCanvas: React.FC<PcbCanvasProps> = ({
   onChangeFreq,
 }) => {
   const isAr = locale === 'ar';
+  const [viewMode, setViewMode] = useState<'2d' | '3d'>('2d');
   const [probe, setProbe] = useState<ProbeInfo | null>(null);
   const [hoveredNet, setHoveredNet] = useState<string | null>(null);
   const [rv1Hovered, setRv1Hovered] = useState<boolean>(false);
@@ -812,6 +582,7 @@ export const PcbCanvas: React.FC<PcbCanvasProps> = ({
 
   // Track exact pixel geometry of the stage viewport so SVG viewBox & millimeter rulers align sub-pixel
   useEffect(() => {
+    if (viewMode !== '2d') return;
     const el = viewportRef.current;
     if (!el) return;
     const update = () => {
@@ -824,7 +595,7 @@ export const PcbCanvas: React.FC<PcbCanvasProps> = ({
     const ro = new ResizeObserver(update);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [showRulers, isFullscreen, expandedHeight, rackDockMode, rackVisible]);
+  }, [viewMode, showRulers, isFullscreen, expandedHeight, rackDockMode, rackVisible]);
 
   // Track Fullscreen API state
   useEffect(() => {
@@ -939,20 +710,21 @@ export const PcbCanvas: React.FC<PcbCanvasProps> = ({
     }
   }, []);
 
-  // Keyboard shortcut '0' to reset zoom / Fit Board
+  // Keyboard shortcut '0' to reset zoom / Fit Board (2D mode; 3D handles its own '0' reset)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
-      if (e.key === '0') {
+      if (e.key === '0' && viewMode === '2d') {
         handleFitBoard();
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [handleFitBoard]);
+  }, [handleFitBoard, viewMode]);
 
   // Smooth wheel-zoom centered on cursor (0.85x to 5.0x)
   useEffect(() => {
+    if (viewMode !== '2d') return;
     const el = viewportRef.current;
     if (!el) return;
     const onWheel = (e: WheelEvent) => {
@@ -989,7 +761,7 @@ export const PcbCanvas: React.FC<PcbCanvasProps> = ({
     };
     el.addEventListener('wheel', onWheel, { passive: false });
     return () => el.removeEventListener('wheel', onWheel);
-  }, [zoom, viewBoxGeom, clampPan, cancelAnimation]);
+  }, [viewMode, zoom, viewBoxGeom, clampPan, cancelAnimation]);
 
   const handleStageDoubleClick = (e: React.MouseEvent<HTMLDivElement>) => {
     if ((e.target as Element | null)?.closest('[data-pcb-interactive="true"]')) return;
@@ -1176,8 +948,8 @@ export const PcbCanvas: React.FC<PcbCanvasProps> = ({
             <span aria-hidden="true" className="hidden lg:inline">·</span>
             <span className="tech-ltr text-[11px] font-mono hidden lg:inline">{components.length} THT</span>
 
-            {/* Real-time CAD cursor coordinate readout */}
-            {showRulers && (
+            {/* Real-time CAD cursor coordinate readout (2D mode) */}
+            {viewMode === '2d' && showRulers && (
               <>
                 <span className="hairline-sep hidden md:inline-block" aria-hidden="true" />
                 <span
@@ -1217,6 +989,47 @@ export const PcbCanvas: React.FC<PcbCanvasProps> = ({
               </div>
             )}
 
+            {/* 2D Photo / 3D Board Inspector View Switcher */}
+            <div
+              role="group"
+              aria-label={isAr ? 'وضع العرض 2D أو 3D' : '2D or 3D Board View'}
+              className="inline-flex items-center h-6 rounded-[2px] bg-slate-200/80 dark:bg-[#080B10] border border-slate-300 dark:border-white/[0.08] p-[2px]"
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  setProbe(null);
+                  setViewMode('2d');
+                }}
+                aria-pressed={viewMode === '2d'}
+                title={isAr ? 'العرض ثنائي الأبعاد عالي الدقة' : '2D Photography-Grade View'}
+                className={`inline-flex items-center gap-1 h-full px-2 rounded-[1px] font-mono text-[10.5px] transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  viewMode === '2d'
+                    ? 'bg-white dark:bg-[#252B37] text-slate-900 dark:text-slate-100 font-semibold shadow-2xs dark:shadow-none'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                }`}
+              >
+                <span>{isAr ? '2D صورة' : '2D Photo'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setProbe(null);
+                  setViewMode('3d');
+                }}
+                aria-pressed={viewMode === '3d'}
+                title={isAr ? 'فحص اللوحة ثلاثية الأبعاد والجانب الخلفي' : 'Interactive 3D PCB & Back Solder Inspector'}
+                className={`inline-flex items-center gap-1 h-full px-2 rounded-[1px] font-mono text-[10.5px] transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  viewMode === '3d'
+                    ? 'bg-amber-500/20 text-amber-800 dark:text-amber-300 font-semibold'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                }`}
+              >
+                <Box className="w-3 h-3 shrink-0" />
+                <span>{isAr ? '3D فحص' : '3D Inspect'}</span>
+              </button>
+            </div>
+
             {/* Live Copper Traces Toggle [T] */}
             {onToggleTraces && (
               <button
@@ -1250,21 +1063,23 @@ export const PcbCanvas: React.FC<PcbCanvasProps> = ({
               {isAr ? 'الرموز' : 'Labels'}
             </button>
 
-            {/* Toggleable CAD Millimeter Rulers button */}
-            <button
-              type="button"
-              onClick={() => setShowRulers((v) => !v)}
-              aria-pressed={showRulers}
-              title={isAr ? 'إظهار أو إخفاء مساطر المليمتر' : 'Toggle Calibrated mm Rulers'}
-              className={`inline-flex items-center gap-1 h-6 px-2 rounded-[2px] border font-mono text-[11px] transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                showRulers
-                  ? 'bg-amber-50 dark:bg-[#1D2432] text-amber-800 dark:text-amber-300 border-amber-500/50 dark:border-amber-500/40 font-semibold'
-                  : 'bg-white dark:bg-[#0A0D14] text-slate-600 dark:text-slate-400 border-slate-300 dark:border-white/[0.08] hover:text-slate-900 dark:hover:text-slate-200'
-              }`}
-            >
-              <Ruler className="w-3 h-3 shrink-0" />
-              <span>{isAr ? 'المساطر' : 'Rulers'}</span>
-            </button>
+            {/* Toggleable CAD Millimeter Rulers button (2D mode only) */}
+            {viewMode === '2d' && (
+              <button
+                type="button"
+                onClick={() => setShowRulers((v) => !v)}
+                aria-pressed={showRulers}
+                title={isAr ? 'إظهار أو إخفاء مساطر المليمتر' : 'Toggle Calibrated mm Rulers'}
+                className={`inline-flex items-center gap-1 h-6 px-2 rounded-[2px] border font-mono text-[11px] transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  showRulers
+                    ? 'bg-amber-50 dark:bg-[#1D2432] text-amber-800 dark:text-amber-300 border-amber-500/50 dark:border-amber-500/40 font-semibold'
+                    : 'bg-white dark:bg-[#0A0D14] text-slate-600 dark:text-slate-400 border-slate-300 dark:border-white/[0.08] hover:text-slate-900 dark:hover:text-slate-200'
+                }`}
+              >
+                <Ruler className="w-3 h-3 shrink-0" />
+                <span>{isAr ? 'المساطر' : 'Rulers'}</span>
+              </button>
+            )}
 
             <span className="hairline-sep h-3.5 hidden sm:inline-block" aria-hidden="true" />
 
@@ -1361,7 +1176,52 @@ export const PcbCanvas: React.FC<PcbCanvasProps> = ({
           </div>
         </div>
 
-        {/* Precision CAD Stage Body: Optional Top & Left Calibrated Rulers + Interactive SVG Viewport */}
+        {/* Precision CAD Stage Body: 3D FR-4 Inspector OR 2D Calibrated Rulers + Interactive SVG Viewport */}
+        {viewMode === '3d' ? (
+          <div
+            className={`relative w-full ${
+              isFullscreen
+                ? 'flex-1 min-h-0'
+                : expandedHeight
+                  ? 'h-[clamp(500px,calc(100vh-132px),920px)]'
+                  : 'h-[clamp(460px,68vh,840px)]'
+            }`}
+          >
+            <Suspense
+              fallback={
+                <div
+                  className={`w-full h-full flex flex-col items-center justify-center gap-2 font-mono text-xs ${
+                    isLightStage ? 'bg-[#E6E9EF] text-slate-700' : 'bg-[#111922] text-slate-300'
+                  }`}
+                >
+                  <Box className="w-5 h-5 text-amber-500" />
+                  <span>{isAr ? 'جارٍ تهيئة عارض PCB ثلاثي الأبعاد…' : 'Initializing 3D FR-4 PCB Inspector…'}</span>
+                </div>
+              }
+            >
+              <PcbBoardInspector3D
+                state={state}
+                signals={signals}
+                showTraces={showTraces}
+                showLabels={showLabels}
+                backdrop={backdrop}
+                locale={locale}
+                spotlightRefs={spotlightRefs}
+                isFullscreen={isFullscreen}
+                onToggleFullscreen={handleToggleFullscreen}
+                onProbeChange={setProbe}
+                onTogglePower={onTogglePower}
+                onToggleMode={onToggleMode}
+                onToggleDir={onToggleDir}
+                onManualStepPress={onManualStepPress}
+                onManualStepRelease={onManualStepRelease}
+                onResetPress={onResetPress}
+                onResetRelease={onResetRelease}
+                onChangeFreq={onChangeFreq}
+              />
+            </Suspense>
+          </div>
+        ) : (
         <div
           dir="ltr"
           className={`relative grid w-full ${
@@ -2582,6 +2442,7 @@ export const PcbCanvas: React.FC<PcbCanvasProps> = ({
             </div>
           </div>
         </div>
+        )}
 
         {/* Bottom Logic Probe Hover Readout Bar */}
         <div className="flex flex-wrap items-center justify-between gap-4 px-4 py-1.5 bg-slate-50 dark:bg-[#11151E] border-t border-slate-200 dark:border-white/[0.08] text-xs">
@@ -2616,7 +2477,13 @@ export const PcbCanvas: React.FC<PcbCanvasProps> = ({
               </span>
             ) : (
               <span className="text-slate-600 dark:text-slate-400 truncate">
-                {isAr ? (
+                {viewMode === '3d' ? (
+                  isAr ? (
+                    'اسحب للتدوير 360° وفحص اللحام والفتحات والمسارات بالخلف · مرّر المؤشر للفحص · انقر SW1–SW3 أو RV1'
+                  ) : (
+                    'Drag to orbit 360° & inspect back solder fillets, vias & B.Cu routing · Hover part/pad to probe · Click SW1–SW3, BTN_CLK, BTN_RST, RV1'
+                  )
+                ) : isAr ? (
                   <>
                     مرّر المؤشر للفحص · عجلة الفأرة للتكبير (<span className="tech-ltr">0.85x–5x</span>) · اسحب للتحريك · اضغط مرتين للتقريب ·{' '}
                     <span className="tech-ltr text-slate-800 dark:text-slate-300">SW1–SW3 / RV1</span>
