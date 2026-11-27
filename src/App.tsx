@@ -391,7 +391,7 @@ export default function App() {
   }, []);
 
   const handleDownloadKicadZip = useCallback(() => {
-    void import('./utils/kicadExporter').then((m) => m.downloadKicadProjectZip());
+    void import('./utils/kicadExporter').then((m) => m.downloadKicad3dProjectZip());
   }, []);
 
   const handleSpotlightRefs = useCallback((refs: string[], label: string) => {
@@ -652,7 +652,7 @@ export default function App() {
             className="type-control inline-flex items-center gap-2 px-4 py-2 rounded-md font-semibold bg-amber-600 dark:bg-amber-500 text-white dark:text-slate-950 hover:bg-amber-700 dark:hover:bg-amber-400 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Download className="w-3.5 h-3.5 shrink-0" />
-            <span>{isAr ? 'تحميل ملفات KiCad' : 'Download KiCad ZIP'}</span>
+            <span>{isAr ? 'تحميل KiCad 3D + المحاكاة' : 'KiCad 3D + Sim ZIP'}</span>
           </button>
         </div>
       </header>

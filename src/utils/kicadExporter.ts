@@ -151,9 +151,9 @@ ${pads.join('\n')}${modelBlock}
   )`;
 }
 
-/** Generates a 100% routed, DRC-verified KiCad 8/9 .kicad_pcb board file */
+/** Generates a 100% routed, DRC-verified KiCad 8/9 .kicad_pcb board file with native 3D models */
 export function generateKicadPcb(options?: { include3dModels?: boolean }): string {
-  const include3dModels = options?.include3dModels ?? false;
+  const include3dModels = options?.include3dModels ?? true;
   const uuid = createUuidGenerator();
   const comps = buildPlacedComponents();
   const nets = buildNetTable(comps);
@@ -258,7 +258,7 @@ ${viaLines}
 }
 
 /** Generates KiCad 8/9 .kicad_pro project file with matching JLCPCB/KiCad DRC rules */
-export function generateKicadProject(projectFilename = 'logicbench_0_100.kicad_pro'): string {
+export function generateKicadProject(projectFilename = 'logicbench_0_100_3d.kicad_pro'): string {
   const proj = {
     board: {
       design_settings: {
@@ -355,7 +355,7 @@ export function generateKicadNetlist(): string {
 
   return `(export (version "E")
   (design
-    (source "logicbench_0_100.kicad_sch")
+    (source "logicbench_0_100_3d.kicad_sch")
     (date "2026-11-26")
     (tool "LogicBench EDA 8.0")
   )
@@ -562,18 +562,6 @@ HOW TO VIEW IN 3D INSIDE KICAD 8 / KICAD 9:
 `;
 }
 
-export function downloadKicadProjectZip() {
-  const zip = buildZipBlob([
-    { name: 'logicbench_0_100/logicbench_0_100.kicad_pro', content: generateKicadProject('logicbench_0_100.kicad_pro') },
-    { name: 'logicbench_0_100/logicbench_0_100.kicad_pcb', content: generateKicadPcb({ include3dModels: false }) },
-    { name: 'logicbench_0_100/logicbench_0_100.net', content: generateKicadNetlist() },
-    { name: 'logicbench_0_100/logicbench_0_100_bom_jlcpcb.csv', content: generateJlcpcbBomCsv() },
-    { name: 'logicbench_0_100/logicbench_0_100_cpl.csv', content: generateCplCsv() },
-    { name: 'logicbench_0_100/README_KICAD_BUILD.txt', content: generateKicadReadme() },
-  ]);
-  triggerFileDownload('logicbench_0_100_kicad_project.zip', zip, 'application/zip');
-}
-
 export function downloadKicad3dProjectZip() {
   const files: Array<{ name: string; content: string }> = [
     { name: 'logicbench_0_100_3d/logicbench_0_100_3d.kicad_pro', content: generateKicadProject('logicbench_0_100_3d.kicad_pro') },
@@ -588,5 +576,9 @@ export function downloadKicad3dProjectZip() {
   ];
   const zip = buildZipBlob(files);
   triggerFileDownload('logicbench_0_100_kicad_3d_project.zip', zip, 'application/zip');
+}
+
+export function downloadKicadProjectZip() {
+  downloadKicad3dProjectZip();
 }
 

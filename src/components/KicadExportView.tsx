@@ -1,28 +1,24 @@
 import React, { useMemo, useState } from 'react';
-import { Box, Download, FileCode, FolderArchive, CheckCircle2, Layers } from 'lucide-react';
+import { Box, FileCode, FolderArchive, CheckCircle2, Layers } from 'lucide-react';
 import {
   BOARD_H_MM,
   BOARD_W_MM,
   MOUNTING_HOLES,
   buildPlacedComponents,
   downloadKicad3dProjectZip,
-  downloadKicadProjectZip,
   generateCplCsv,
-  generateJlcpcbBomCsv,
   generateKicadNetlist,
   generateKicadPcb,
   generateKicadProject,
   getLocalCourtyard,
   getLocalPads,
   routePcbBoard,
-  triggerFileDownload,
 } from '../utils/kicadExporter';
 import { OFFICIAL_3D_MODEL_COUNT } from '../utils/kicad3dModels';
-import { generateKicadSchematic, generateSpiceLibrary } from '../utils/kicadSchematic';
-import { buildStandaloneHtml } from '../utils/exportStandaloneHtml';
+import { generateKicadSchematic, generateSimWorkbook, generateSpiceLibrary } from '../utils/kicadSchematic';
 import type { UiLocale } from '../utils/i18n';
 
-type PreviewTab = 'pcb' | 'pcb3d' | 'sch3d' | 'spice3d' | 'net' | 'pro' | 'cpl';
+type PreviewTab = 'pcb3d' | 'sch3d' | 'spice3d' | 'wbk' | 'net' | 'pro' | 'cpl';
 
 interface KicadExportViewProps {
   locale?: UiLocale;
@@ -30,7 +26,7 @@ interface KicadExportViewProps {
 
 export const KicadExportView: React.FC<KicadExportViewProps> = ({ locale = 'en' }) => {
   const isAr = locale === 'ar';
-  const [previewTab, setPreviewTab] = useState<PreviewTab>('pcb');
+  const [previewTab, setPreviewTab] = useState<PreviewTab>('pcb3d');
   const [showFCu, setShowFCu] = useState(true);
   const [showBCu, setShowBCu] = useState(true);
 
@@ -39,11 +35,6 @@ export const KicadExportView: React.FC<KicadExportViewProps> = ({ locale = 'en' 
 
   const previewText = useMemo(() => {
     switch (previewTab) {
-      case 'pcb':
-        return (
-          generateKicadPcb({ include3dModels: false }).split('\n').slice(0, 95).join('\n') +
-          `\n  ; ... (${routed.segments.length} routed segments + ${routed.vias.length} vias exported on download)`
-        );
       case 'pcb3d':
         return (
           generateKicadPcb({ include3dModels: true }).split('\n').slice(0, 115).join('\n') +
@@ -56,17 +47,19 @@ export const KicadExportView: React.FC<KicadExportViewProps> = ({ locale = 'en' 
         );
       case 'spice3d':
         return generateSpiceLibrary();
+      case 'wbk':
+        return generateSimWorkbook();
       case 'net':
         return (
           generateKicadNetlist().split('\n').slice(0, 95).join('\n') +
-          '\n  ; ... (full netlist exported on download)'
+          '\n  ; ... (full netlist exported inside the KiCad 3D + Sim archive)'
         );
       case 'pro':
-        return generateKicadProject();
+        return generateKicadProject('logicbench_0_100_3d.kicad_pro');
       case 'cpl':
         return generateCplCsv();
     }
-  }, [previewTab, routed.segments.length, routed.vias.length, components.length]);
+  }, [previewTab, routed.segments.length, components.length]);
 
   const totalDrcErrors =
     routed.drcSummary.padShorts +
@@ -134,11 +127,11 @@ export const KicadExportView: React.FC<KicadExportViewProps> = ({ locale = 'en' 
         </div>
         <button
           type="button"
-          onClick={downloadKicadProjectZip}
+          onClick={downloadKicad3dProjectZip}
           className="type-control inline-flex items-center gap-2 px-4 py-2.5 rounded-sm font-semibold bg-amber-600 dark:bg-amber-500 text-white dark:text-slate-950 hover:bg-amber-700 dark:hover:bg-amber-400 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
         >
           <FolderArchive className="w-4 h-4 shrink-0" />
-          <span>{isAr ? 'تحميل مشروع KiCad الكامل (.zip)' : 'Download Complete KiCad Project (.zip)'}</span>
+          <span>{isAr ? 'تحميل مشروع KiCad 3D والمحاكاة (.zip)' : 'Download KiCad 3D + Sim Project (.zip)'}</span>
         </button>
       </div>
 
@@ -182,21 +175,21 @@ export const KicadExportView: React.FC<KicadExportViewProps> = ({ locale = 'en' 
         </div>
       </div>
 
-      {/* Optional KiCad 3D Models + Simulation Schematic Edition Banner */}
+      {/* Unified KiCad 3D Models + Simulation Schematic Specification Banner */}
       <div className="bg-white dark:bg-[#0E131D] border border-slate-200 dark:border-slate-800/90 border-s-2 border-s-cyan-600 dark:border-s-cyan-400 rounded-e-md p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-6 shadow-2xs dark:shadow-none">
         <div className="flex flex-col gap-2 max-w-3xl">
           <div className="flex items-center gap-2 type-micro text-cyan-700 dark:text-cyan-400">
             <Box className="w-3.5 h-3.5 shrink-0" />
             <span>
               {isAr
-                ? 'نسخة اختيارية · معاينة 3D (Alt+3) + مخطط محاكاة ngspice'
-                : 'Optional Edition · 3D Viewer (Alt+3) + ngspice Simulation Schematic'}
+                ? 'الحزمة الموحّدة · معاينة 3D (Alt+3) + مخطط محاكاة ngspice'
+                : 'Unified Release · 3D Viewer (Alt+3) + ngspice Simulation Schematic'}
             </span>
           </div>
           <h2 className="type-section text-slate-900 dark:text-slate-100">
             {isAr ? (
               <>
-                نسخة <span className="tech-ltr">KiCad 3D</span> والمحاكاة (<span className="tech-ltr">{components.length}</span> قطعة ثلاثية الأبعاد + مخطط{' '}
+                مشروع <span className="tech-ltr">KiCad 3D</span> والمحاكاة (<span className="tech-ltr">{components.length}</span> قطعة ثلاثية الأبعاد + مخطط{' '}
                 <span className="tech-ltr">ngspice</span>)
               </>
             ) : (
@@ -208,19 +201,19 @@ export const KicadExportView: React.FC<KicadExportViewProps> = ({ locale = 'en' 
           <p className="type-body text-slate-600 dark:text-slate-400">
             {isAr ? (
               <>
-                نفس اللوحة الممسورة بنسبة <span className="tech-ltr">100%</span> مع ربط النماذج الرسمية{' '}
+                اللوحة الممسورة بنسبة <span className="tech-ltr">100%</span> مع ربط النماذج الرسمية{' '}
                 <span className="tech-ltr text-slate-900 dark:text-slate-200">{'${KICAD8_3DMODEL_DIR}'}</span> بالإضافة إلى مخطط{' '}
                 <span className="tech-ltr text-slate-900 dark:text-slate-200">logicbench_0_100_3d.kicad_sch</span> ومكتبة{' '}
                 <span className="tech-ltr text-slate-900 dark:text-slate-200">ngspice (.lib)</span> وملف المحاكاة الجاهز{' '}
-                <span className="tech-ltr text-slate-900 dark:text-slate-200">(.wbk)</span>.
+                <span className="tech-ltr text-slate-900 dark:text-slate-200">(.wbk)</span> في أرشيف واحد جاهز للتنزيل.
               </>
             ) : (
               <>
-                Identical 100% routed, 0-error DRC board with official{' '}
-                <span className="tech-ltr text-slate-900 dark:text-slate-200">{'${KICAD8_3DMODEL_DIR}'}</span> 3D models — plus{' '}
-                <span className="tech-ltr text-slate-900 dark:text-slate-200">logicbench_0_100_3d.kicad_sch</span>, bundled ngspice library (
+                100% routed, 0-error DRC board with official{' '}
+                <span className="tech-ltr text-slate-900 dark:text-slate-200">{'${KICAD8_3DMODEL_DIR}'}</span> 3D models — bundled with{' '}
+                <span className="tech-ltr text-slate-900 dark:text-slate-200">logicbench_0_100_3d.kicad_sch</span>, ngspice behavioral library (
                 <span className="tech-ltr text-slate-900 dark:text-slate-200">.lib</span>), and pre-configured simulator workbook (
-                <span className="tech-ltr text-slate-900 dark:text-slate-200">.wbk</span>).
+                <span className="tech-ltr text-slate-900 dark:text-slate-200">.wbk</span>) in one unified archive.
               </>
             )}
           </p>
@@ -235,30 +228,19 @@ export const KicadExportView: React.FC<KicadExportViewProps> = ({ locale = 'en' 
             <Box className="w-4 h-4 shrink-0" />
             <span>{isAr ? 'تحميل مشروع 3D والمحاكاة (.zip)' : 'Download KiCad 3D + Sim Project (.zip)'}</span>
           </button>
-          <button
-            type="button"
-            onClick={() =>
-              triggerFileDownload('logicbench_0_100_3d.kicad_pcb', generateKicadPcb({ include3dModels: true }))
-            }
-            dir="ltr"
-            className="type-control inline-flex items-center justify-center gap-2 px-3.5 py-2 rounded-sm font-mono text-cyan-800 dark:text-cyan-300 bg-cyan-50 dark:bg-slate-900 border border-cyan-600/40 dark:border-cyan-500/40 hover:border-cyan-500 dark:hover:border-cyan-400 transition-colors whitespace-nowrap cursor-pointer"
-          >
-            <Download className="w-3.5 h-3.5 shrink-0" />
-            logicbench_0_100_3d.kicad_pcb
-          </button>
         </div>
       </div>
 
-      {/* Main Two-Column Grid: True Routed 2-Layer KiCad PCB Viewer + Downloads */}
+      {/* Main Two-Column Grid: True Routed 2-Layer KiCad PCB Viewer + Package Manifest */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
         {/* Left 2 Columns: Exact Routed F.Cu & B.Cu KiCad Preview */}
         <div className="lg:col-span-2 bg-white dark:bg-[#111620] border border-slate-200 dark:border-slate-800/90 rounded-md overflow-hidden shadow-2xs dark:shadow-none">
           <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 border-b border-slate-200 dark:border-slate-800/90 bg-slate-50 dark:bg-[#0D1119]" dir="ltr">
             <div className="flex items-center gap-2 text-xs font-mono text-slate-800 dark:text-slate-200">
               <Layers className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400" />
-              <span>logicbench_0_100.kicad_pcb</span>
+              <span>logicbench_0_100_3d.kicad_pcb</span>
               <span className="hairline-sep" aria-hidden="true" />
-              <span className="text-slate-500 dark:text-slate-400">180.0 × 125.0 mm · 2-Layer</span>
+              <span className="text-slate-500 dark:text-slate-400">180.0 × 125.0 mm · 2-Layer + 3D</span>
             </div>
             <div className="flex items-center gap-4 text-xs font-mono">
               <label className="flex items-center gap-1.5 text-red-700 dark:text-red-300 cursor-pointer font-medium">
@@ -414,89 +396,64 @@ export const KicadExportView: React.FC<KicadExportViewProps> = ({ locale = 'en' 
           </div>
         </div>
 
-        {/* Right Column: Individual File Downloads & KiCad Steps */}
+        {/* Right Column: Unified KiCad 3D + Sim Archive Manifest & Verification Steps */}
         <div className="bg-white dark:bg-[#111620] border border-slate-200 dark:border-slate-800 rounded-lg p-5 flex flex-col gap-5 shadow-2xs dark:shadow-none">
           <div>
-            <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100 mb-1">Individual Manufacturing Files</h2>
+            <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100 mb-1">
+              {isAr ? 'محتويات حزمة KiCad 3D + المحاكاة' : 'KiCad 3D + Sim Archive Contents'}
+            </h2>
             <p className="text-xs text-slate-600 dark:text-slate-400">
-              Download the unified ZIP above or grab individual KiCad 8/9 and fabrication files below.
+              {isAr
+                ? 'جميع ملفات التصنيع والنماذج ثلاثية الأبعاد ومحاكاة ngspice مضمّنة داخل الأرشيف الموحد.'
+                : 'All routed PCB, official 3D package links, schematic, ngspice models, and JLCPCB files ship in one bundle.'}
             </p>
           </div>
 
-          <div className="flex flex-col gap-2">
-            <button
-              type="button"
-              onClick={() => triggerFileDownload('logicbench_0_100.kicad_pcb', generateKicadPcb())}
-              className="flex items-center justify-between px-3.5 py-2.5 rounded-md bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:border-amber-600/70 dark:hover:border-amber-500/70 text-xs transition-colors cursor-pointer"
-            >
-              <span className="font-mono text-slate-900 dark:text-slate-100">logicbench_0_100.kicad_pcb</span>
-              <Download className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400 shrink-0" />
-            </button>
-            <button
-              type="button"
-              onClick={() =>
-                triggerFileDownload('logicbench_0_100.kicad_pro', generateKicadProject(), 'application/json')
-              }
-              className="flex items-center justify-between px-3.5 py-2.5 rounded-md bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:border-amber-600/70 dark:hover:border-amber-500/70 text-xs transition-colors cursor-pointer"
-            >
-              <span className="font-mono text-slate-900 dark:text-slate-100">logicbench_0_100.kicad_pro</span>
-              <Download className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400 shrink-0" />
-            </button>
-            <button
-              type="button"
-              onClick={() => triggerFileDownload('logicbench_0_100.net', generateKicadNetlist())}
-              className="flex items-center justify-between px-3.5 py-2.5 rounded-md bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:border-amber-600/70 dark:hover:border-amber-500/70 text-xs transition-colors cursor-pointer"
-            >
-              <span className="font-mono text-slate-900 dark:text-slate-100">logicbench_0_100.net (Netlist)</span>
-              <Download className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400 shrink-0" />
-            </button>
-            <button
-              type="button"
-              onClick={() =>
-                triggerFileDownload('logicbench_0_100_bom_jlcpcb.csv', generateJlcpcbBomCsv(), 'text/csv')
-              }
-              className="flex items-center justify-between px-3.5 py-2.5 rounded-md bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:border-amber-600/70 dark:hover:border-amber-500/70 text-xs transition-colors cursor-pointer"
-            >
-              <span className="font-mono text-slate-900 dark:text-slate-100">bom_jlcpcb.csv (BOM)</span>
-              <Download className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400 shrink-0" />
-            </button>
-            <button
-              type="button"
-              onClick={() => triggerFileDownload('logicbench_0_100_cpl.csv', generateCplCsv(), 'text/csv')}
-              className="flex items-center justify-between px-3.5 py-2.5 rounded-md bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:border-amber-600/70 dark:hover:border-amber-500/70 text-xs transition-colors cursor-pointer"
-            >
-              <span className="font-mono text-slate-900 dark:text-slate-100">cpl_positions.csv (Pick &amp; Place)</span>
-              <Download className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400 shrink-0" />
-            </button>
-            <button
-              type="button"
-              onClick={() =>
-                triggerFileDownload('logicbench-0-100-simulator.html', buildStandaloneHtml(), 'text/html')
-              }
-              className="flex items-center justify-between px-3.5 py-2.5 rounded-md bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:border-slate-400 dark:hover:border-slate-500 text-xs transition-colors cursor-pointer"
-            >
-              <span className="font-mono text-slate-700 dark:text-slate-300">Standalone HTML Simulator</span>
-              <Download className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400 shrink-0" />
-            </button>
-          </div>
+          <ul className="divide-y divide-slate-200/80 dark:divide-slate-800/80 border-y border-slate-200 dark:border-slate-800 text-xs font-mono" dir="ltr">
+            {[
+              ['logicbench_0_100_3d.kicad_pro', 'Project + DRC'],
+              ['logicbench_0_100_3d.kicad_sch', 'A1 Schematic'],
+              ['logicbench_0_100_3d.kicad_pcb', 'Routed 3D PCB'],
+              ['logicbench_0_100_3d.lib', 'ngspice Models'],
+              ['logicbench_0_100_3d.wbk', 'Sim Workbook'],
+              ['logicbench_0_100_3d.net', 'Netlist (E)'],
+              ['logicbench_0_100_bom_jlcpcb.csv', 'JLCPCB BOM'],
+              ['logicbench_0_100_cpl.csv', 'Pick & Place'],
+              ['README_KICAD_3D.txt', 'Guide'],
+            ].map(([fname, role]) => (
+              <li key={fname} className="py-2 flex items-center justify-between gap-2">
+                <span className="text-slate-900 dark:text-slate-100 truncate">{fname}</span>
+                <span className="text-[11px] text-slate-500 dark:text-slate-400 shrink-0">{role}</span>
+              </li>
+            ))}
+          </ul>
+
+          <button
+            type="button"
+            onClick={downloadKicad3dProjectZip}
+            className="type-control w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-sm font-semibold bg-amber-600 dark:bg-amber-500 text-white dark:text-slate-950 hover:bg-amber-700 dark:hover:bg-amber-400 transition-colors cursor-pointer"
+          >
+            <FolderArchive className="w-4 h-4 shrink-0" />
+            <span>{isAr ? 'تحميل مشروع KiCad 3D والمحاكاة (.zip)' : 'Download KiCad 3D + Sim (.zip)'}</span>
+          </button>
 
           <div className="pt-4 border-t border-slate-200 dark:border-slate-800">
-            <h3 className="text-xs font-semibold text-slate-800 dark:text-slate-200 mb-2">KiCad 8 / 9 Verification Steps</h3>
+            <h3 className="text-xs font-semibold text-slate-800 dark:text-slate-200 mb-2">KiCad 8 / 9 Verification &amp; Sim Steps</h3>
             <ol className="text-xs text-slate-600 dark:text-slate-400 space-y-1.5 list-decimal list-inside leading-relaxed">
               <li>
-                Unzip and open <code className="font-mono text-slate-900 dark:text-slate-200">logicbench_0_100.kicad_pro</code>.
+                Unzip and open <code className="font-mono text-slate-900 dark:text-slate-200">logicbench_0_100_3d.kicad_pro</code>.
               </li>
               <li>
-                Open PCB Editor (<code className="font-mono text-slate-900 dark:text-slate-200">.kicad_pcb</code>) and press{' '}
-                <strong className="text-slate-900 dark:text-slate-200">B</strong> to fill the B.Cu GND copper pour.
+                Open <code className="font-mono text-slate-900 dark:text-slate-200">.kicad_sch</code> and run{' '}
+                <strong className="text-slate-900 dark:text-slate-200">Inspect → Simulator</strong> for live ngspice waveforms.
               </li>
               <li>
-                Run <strong className="text-slate-900 dark:text-slate-200">Inspect → Design Rules Checker → Run DRC</strong> (0 errors, 0
-                unconnected items).
+                Open <code className="font-mono text-slate-900 dark:text-slate-200">.kicad_pcb</code>, press{' '}
+                <strong className="text-slate-900 dark:text-slate-200">B</strong> for GND pour, and press{' '}
+                <strong className="text-slate-900 dark:text-slate-200">Alt+3</strong> for the 3D Viewer.
               </li>
               <li>
-                Plot <strong className="text-slate-900 dark:text-slate-200">Gerbers + Excellon Drill</strong> files and upload to JLCPCB or
-                PCBWay.
+                Run <strong className="text-slate-900 dark:text-slate-200">Inspect → Run DRC</strong> (0 errors) and plot Gerbers for JLCPCB.
               </li>
             </ol>
           </div>
@@ -529,10 +486,10 @@ export const KicadExportView: React.FC<KicadExportViewProps> = ({ locale = 'en' 
           <div className="flex flex-wrap items-center gap-1 p-0.5 bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-md">
             {(
               [
-                ['pcb', '.kicad_pcb'],
                 ['pcb3d', '3D .kicad_pcb'],
                 ['sch3d', '3D .kicad_sch'],
                 ['spice3d', 'SPICE .lib'],
+                ['wbk', 'Sim .wbk'],
                 ['net', '.net Netlist'],
                 ['pro', '.kicad_pro'],
                 ['cpl', 'CPL CSV'],
