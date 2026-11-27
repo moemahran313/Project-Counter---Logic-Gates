@@ -243,7 +243,7 @@ export function generateKicadPcb(options?: { include3dModels?: boolean }): strin
   )
 ${netLines.join('\n')}
   (gr_rect (start 0.00 0.00) (end ${BOARD_W_MM.toFixed(2)} ${BOARD_H_MM.toFixed(2)}) (stroke (width 0.15) (type solid)) (fill none) (layer "Edge.Cuts") (uuid "${uuid('board-outline')}"))
-  (gr_text "0-100 BCD UP/DOWN COUNTER · 5V 74HC CMOS · REV B" (at 90.00 4.50 0) (layer "F.SilkS") (uuid "${uuid('board-title')}") (effects (font (size 1.6 1.6) (thickness 0.25))))
+  (gr_text "0/100 BCD UP/DOWN COUNTER . MUHAMMAD MAHRAN (TH-3/4260005)" (at 90.00 4.50 0) (layer "F.SilkS") (uuid "${uuid('board-title')}") (effects (font (size 1.6 1.6) (thickness 0.25))))
 ${holes}
 ${fpLines}
 ${segLines}
