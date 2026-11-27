@@ -908,6 +908,38 @@ export const PcbBoardInspector3D: React.FC<PcbBoardInspector3DProps> = ({
       DS2: [],
       DS3: [],
     };
+    const seg7GlowMeshes: Record<'DS1' | 'DS2' | 'DS3', THREE.Mesh[]> = {
+      DS1: [],
+      DS2: [],
+      DS3: [],
+    };
+    const seg7GlowMatRed = track(
+      new THREE.MeshBasicMaterial({
+        color: 0xff2a2a,
+        transparent: true,
+        opacity: 0.34,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        toneMapped: false,
+      })
+    );
+    const seg7GlowMatGreen = track(
+      new THREE.MeshBasicMaterial({
+        color: 0x16f568,
+        transparent: true,
+        opacity: 0.32,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        toneMapped: false,
+      })
+    );
+    const seg7FaceMat = track(
+      new THREE.MeshStandardMaterial({
+        color: 0x0b0e14,
+        roughness: 0.92,
+        metalness: 0.02,
+      })
+    );
     const ledMaterials: Record<'LED1' | 'LED2' | 'LED3' | 'LED4', THREE.MeshStandardMaterial> = {} as Record<
       'LED1' | 'LED2' | 'LED3' | 'LED4',
       THREE.MeshStandardMaterial
@@ -969,49 +1001,80 @@ export const PcbBoardInspector3D: React.FC<PcbBoardInspector3DProps> = ({
         body.castShadow = true;
         g.add(body);
 
-        // Dark recessed diffuser face
-        const faceGeom = track(new THREE.BoxGeometry(1.12, 0.03, 1.72));
-        const face = new THREE.Mesh(faceGeom, darkFaceMat);
+        // Deep matte black optical lens window for >20:1 digit contrast
+        const faceGeom = track(new THREE.BoxGeometry(1.14, 0.03, 1.74));
+        const face = new THREE.Mesh(faceGeom, seg7FaceMat);
         face.position.y = 0.735;
         g.add(face);
 
-        // 7 individual 3D segment meshes
+        // 7 individual 3D beveled LED segment meshes + additive glow halos
         const dsKey = comp.ref as 'DS1' | 'DS2' | 'DS3';
         const segMats: THREE.MeshStandardMaterial[] = [];
+        const glowMeshes: THREE.Mesh[] = [];
         for (let s = 0; s < 7; s++) {
           const poly = SEG_SHAPE_POLYGONS[s];
           const segShape = new THREE.Shape();
+          let sumX = 0;
+          let sumZ = 0;
           poly.forEach(([px, py], i) => {
             // Mirror SVG skew(-7.5deg) around digit window
             const skewX = px - py * 0.13 + 1.0;
             const localX = (skewX - 5.08 + 1.1) * MM;
             const localZ = (py - 7.25) * MM;
+            sumX += localX;
+            sumZ += localZ;
             if (i === 0) segShape.moveTo(localX, -localZ);
             else segShape.lineTo(localX, -localZ);
           });
           segShape.closePath();
-          const sGeom = track(new THREE.ExtrudeGeometry(segShape, { depth: 0.022, bevelEnabled: false }));
+          const sGeom = track(
+            new THREE.ExtrudeGeometry(segShape, {
+              depth: 0.026,
+              bevelEnabled: true,
+              bevelThickness: 0.005,
+              bevelSize: 0.004,
+              bevelSegments: 2,
+            })
+          );
           sGeom.rotateX(-Math.PI / 2);
+          // toneMapped: false keeps LED red pure crimson (never orange/peach) & dark OFF bars invisible against black face
           const sMat = track(
             new THREE.MeshStandardMaterial({
-              color: 0xd1d5db,
+              color: 0x1c2028,
               emissive: 0x000000,
               emissiveIntensity: 0,
-              roughness: 0.35,
+              roughness: 0.82,
+              metalness: 0.02,
+              toneMapped: false,
             })
           );
           segMats.push(sMat);
           const sMesh = new THREE.Mesh(sGeom, sMat);
           sMesh.position.y = 0.742;
           g.add(sMesh);
+
+          // Slightly expanded additive glow halo sitting just above each lit segment
+          const cxSeg = sumX / poly.length;
+          const czSeg = sumZ / poly.length;
+          const glowGeom = track(new THREE.ShapeGeometry(segShape));
+          glowGeom.rotateX(-Math.PI / 2);
+          glowGeom.translate(-cxSeg, 0, -czSeg);
+          glowGeom.scale(1.24, 1, 1.24);
+          glowGeom.translate(cxSeg, 0, czSeg);
+          const gMesh = new THREE.Mesh(glowGeom, seg7GlowMatRed);
+          gMesh.position.y = 0.774;
+          gMesh.visible = false;
+          g.add(gMesh);
+          glowMeshes.push(gMesh);
         }
         seg7Materials[dsKey] = segMats;
+        seg7GlowMeshes[dsKey] = glowMeshes;
 
-        // Unlit decimal point
-        const dpGeom = track(new THREE.CylinderGeometry(0.065, 0.065, 0.02, 14));
-        const dpMat = track(new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.4 }));
+        // Subtle recessed unlit decimal point (never creates bright white dot distraction)
+        const dpGeom = track(new THREE.CylinderGeometry(0.062, 0.062, 0.018, 14));
+        const dpMat = track(new THREE.MeshStandardMaterial({ color: 0x1c2028, roughness: 0.85 }));
         const dpMesh = new THREE.Mesh(dpGeom, dpMat);
-        dpMesh.position.set(0.36, 0.75, 0.64);
+        dpMesh.position.set(0.36, 0.748, 0.64);
         g.add(dpMesh);
 
         // 10 bottom pins
@@ -1131,7 +1194,8 @@ export const PcbBoardInspector3D: React.FC<PcbBoardInspector3DProps> = ({
             roughness: 0.18,
             metalness: 0.05,
             transparent: true,
-            opacity: 0.9,
+            opacity: 0.92,
+            toneMapped: false,
           })
         );
         ledMaterials[ledKey] = lMat;
@@ -1424,8 +1488,12 @@ export const PcbBoardInspector3D: React.FC<PcbBoardInspector3DProps> = ({
       if (traceInstanced.instanceColor) traceInstanced.instanceColor.needsUpdate = true;
       if (traceJointInstanced.instanceColor) traceJointInstanced.instanceColor.needsUpdate = true;
 
-      // Update 7-Segment displays DS1, DS2, DS3
-      const onHex = st.displayColor === 'red' ? 0xff2626 : 0x16d15a;
+      // Update 7-Segment displays DS1, DS2, DS3 (pure vivid red/green when ON, deep charcoal when OFF)
+      const isRed = st.displayColor === 'red';
+      const onColorHex = isRed ? 0xff3b3b : 0x22ff77;
+      const onEmissiveHex = isRed ? 0xff1111 : 0x0ce85a;
+      const offHex = 0x1a1e26;
+      const activeGlowMat = isRed ? seg7GlowMatRed : seg7GlowMatGreen;
       const segMap: Array<{ key: 'DS1' | 'DS2' | 'DS3'; arr: boolean[] }> = [
         { key: 'DS1', arr: sig.hSegs },
         { key: 'DS2', arr: sig.tSegs },
@@ -1433,27 +1501,34 @@ export const PcbBoardInspector3D: React.FC<PcbBoardInspector3DProps> = ({
       ];
       for (const { key, arr } of segMap) {
         const mats = seg7Materials[key];
+        const glows = seg7GlowMeshes[key];
         mats.forEach((m, idx) => {
           const lit = st.powerOn && arr[idx];
-          m.color.setHex(lit ? onHex : 0xd1d5db);
-          m.emissive.setHex(lit ? onHex : 0x000000);
-          m.emissiveIntensity = lit ? 1.85 : 0;
+          m.color.setHex(lit ? onColorHex : offHex);
+          m.emissive.setHex(lit ? onEmissiveHex : 0x000000);
+          m.emissiveIntensity = lit ? 1.15 : 0;
+          m.roughness = lit ? 0.25 : 0.85;
+          const gm = glows[idx];
+          if (gm) {
+            gm.visible = lit;
+            gm.material = activeGlowMat;
+          }
         });
       }
 
       // Update Status LEDs
       const ledStateMap: Array<{ key: 'LED1' | 'LED2' | 'LED3' | 'LED4'; lit: boolean; onColor: number; offColor: number }> = [
-        { key: 'LED1', lit: sig.ledPwr, onColor: 0x22c55e, offColor: 0x144527 },
-        { key: 'LED2', lit: sig.ledMode, onColor: 0xfacc15, offColor: 0x625013 },
-        { key: 'LED3', lit: sig.ledClk, onColor: 0x3b82f6, offColor: 0x172b5e },
-        { key: 'LED4', lit: sig.ledDir, onColor: 0xef4444, offColor: 0x5c1717 },
+        { key: 'LED1', lit: sig.ledPwr, onColor: 0x22e564, offColor: 0x123820 },
+        { key: 'LED2', lit: sig.ledMode, onColor: 0xfacc15, offColor: 0x4b3d0f },
+        { key: 'LED3', lit: sig.ledClk, onColor: 0x3b82f6, offColor: 0x152754 },
+        { key: 'LED4', lit: sig.ledDir, onColor: 0xff2828, offColor: 0x4d1414 },
       ];
       for (const { key, lit, onColor, offColor } of ledStateMap) {
         const mat = ledMaterials[key];
         if (!mat) continue;
         mat.color.setHex(lit ? onColor : offColor);
         mat.emissive.setHex(lit ? onColor : 0x000000);
-        mat.emissiveIntensity = lit ? 1.7 : 0;
+        mat.emissiveIntensity = lit ? 1.05 : 0;
       }
 
       // Sync Slide Switches SW1, SW2, SW3 nubs

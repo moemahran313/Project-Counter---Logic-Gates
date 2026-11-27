@@ -108,14 +108,25 @@ function renderFootprintSexpr(
     );
   }
 
-  // Place Reference text inside clean body center or F.Fab for tiny vertical resistor banks to prevent silkscreen collisions
+  // Place Reference text cleanly inside body (rotate vertical axial parts 90° so R9-R29 labels never overlap!)
   const refCenterX = (cx1 + cx2) / 2;
   const refCenterY = (cy1 + cy2) / 2;
+  const isVerticalAxial = comp.kind === 'res_v' || comp.kind === 'diode_v';
+  const refRot = isVerticalAxial ? 90 : 0;
   const refLayer =
-    comp.kind === 'dip8' || comp.kind === 'dip14' || comp.kind === 'dip16' || comp.kind === 'seg7'
+    comp.kind === 'dip8' ||
+    comp.kind === 'dip14' ||
+    comp.kind === 'dip16' ||
+    comp.kind === 'seg7' ||
+    comp.kind === 'res_v' ||
+    comp.kind === 'res_h'
       ? 'F.SilkS'
       : 'F.Fab';
-  const refY = refLayer === 'F.SilkS' ? 0 : refCenterY;
+  const refY =
+    comp.kind === 'dip8' || comp.kind === 'dip14' || comp.kind === 'dip16' || comp.kind === 'seg7'
+      ? 0
+      : refCenterY;
+  const refFontSize = isVerticalAxial ? 0.8 : 0.9;
 
   let modelBlock = '';
   if (include3dModels) {
@@ -133,10 +144,10 @@ function renderFootprintSexpr(
     (uuid "${uuid(`fp-${comp.ref}`)}")
     (at ${comp.x.toFixed(3)} ${comp.y.toFixed(3)})
     (property "Reference" "${comp.ref}"
-      (at ${refCenterX.toFixed(2)} ${refY.toFixed(2)} 0)
+      (at ${refCenterX.toFixed(2)} ${refY.toFixed(2)} ${refRot})
       (layer "${refLayer}")
       (uuid "${uuid(`ref-${comp.ref}`)}")
-      (effects (font (size 0.9 0.9) (thickness 0.14)))
+      (effects (font (size ${refFontSize} ${refFontSize}) (thickness 0.14)))
     )
     (property "Value" "${comp.value}"
       (at ${refCenterX.toFixed(2)} ${(cy2 + 1.1).toFixed(2)} 0)
@@ -173,7 +184,7 @@ export function generateKicadPcb(options?: { include3dModels?: boolean }): strin
     (at ${hx.toFixed(2)} ${hy.toFixed(2)})
     (property "Reference" "H${i + 1}" (at 0 -4.1 0) (layer "F.Fab") (uuid "${uuid(`mhref-${i}`)}") (effects (font (size 0.9 0.9) (thickness 0.14))))
     (property "Value" "M3" (at 0 4.1 0) (layer "F.Fab") (hide yes) (uuid "${uuid(`mhval-${i}`)}") (effects (font (size 0.8 0.8) (thickness 0.12))))
-    (attr board_only exclude_from_pos_files exclude_from_bom)
+    (attr through_hole board_only exclude_from_pos_files exclude_from_bom)
     (fp_circle (center 0 0) (end 3.3 0) (stroke (width 0.05) (type solid)) (fill none) (layer "F.CrtYd") (uuid "${uuid(`mhcrtyd-${i}`)}"))
     (pad "1" thru_hole circle (at 0 0) (size 6.0 6.0) (drill 3.2) (layers "*.Cu" "*.Mask") (net 1 "GND") (uuid "${uuid(`mhpad-${i}`)}"))
   )`
@@ -268,8 +279,11 @@ export function generateKicadProject(projectFilename = 'logicbench_0_100_3d.kica
           silk_line_width: 0.15,
         },
         rule_severities: {
-          lib_footprint_issues: 'ignore',
+          courtyards_overlap: 'error',
+          footprint_type_mismatch: 'warning',
+          lib_footprint_issues: 'warning',
           lib_footprint_mismatch: 'ignore',
+          missing_courtyard: 'warning',
         },
         rules: {
           min_clearance: 0.18,

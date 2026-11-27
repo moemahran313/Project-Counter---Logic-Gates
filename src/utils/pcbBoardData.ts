@@ -190,7 +190,7 @@ export function getLocalPads(kind: PlacedComponent['kind']): LocalPad[] {
   ];
 }
 
-/** Local courtyard bounding box [xMin, yMin, xMax, yMax] for DRC & F.CrtYd */
+/** Local courtyard bounding box [xMin, yMin, xMax, yMax] for DRC & F.CrtYd (encloses full physical component body) */
 export function getLocalCourtyard(kind: PlacedComponent['kind']): [number, number, number, number] {
   const pads = getLocalPads(kind);
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
@@ -201,8 +201,37 @@ export function getLocalCourtyard(kind: PlacedComponent['kind']): [number, numbe
     if (p.ly - r < minY) minY = p.ly - r;
     if (p.ly + r > maxY) maxY = p.ly + r;
   }
-  if (kind === 'seg7') {
-    minX -= 0.5; maxX += 0.5; minY -= 0.8; maxY += 0.8;
+  if (kind === 'res_h' || kind === 'diode_h') {
+    minY = Math.min(minY, -1.5);
+    maxY = Math.max(maxY, 1.5);
+  } else if (kind === 'res_v' || kind === 'diode_v') {
+    minX = Math.min(minX, -1.5);
+    maxX = Math.max(maxX, 1.5);
+  } else if (kind === 'dip8' || kind === 'dip14' || kind === 'dip16') {
+    minX -= 0.25;
+    maxX += 0.25;
+  } else if (kind === 'seg7') {
+    minX -= 0.5; maxX += 0.5; minY -= 0.9; maxY += 0.9;
+  } else if (kind === 'cap_elec' || kind === 'cap_cer' || kind === 'led') {
+    minX = Math.min(minX, -1.4);
+    maxX = Math.max(maxX, 3.94);
+    minY = Math.min(minY, -2.6);
+    maxY = Math.max(maxY, 2.6);
+  } else if (kind === 'fuse') {
+    minX = Math.min(minX, -1.4);
+    maxX = Math.max(maxX, 6.48);
+    minY = Math.min(minY, -2.1);
+    maxY = Math.max(maxY, 2.1);
+  } else if (kind === 'sw3') {
+    minX = Math.min(minX, -1.8);
+    maxX = Math.max(maxX, 6.88);
+    minY = Math.min(minY, -2.4);
+    maxY = Math.max(maxY, 2.4);
+  } else if (kind === 'pot3') {
+    minX = Math.min(minX, -1.35);
+    maxX = Math.max(maxX, 6.43);
+    minY = Math.min(minY, -3.5);
+    maxY = Math.max(maxY, 3.5);
   } else if (kind === 'barrel') {
     minX -= 2.0; maxX += 1.0; minY -= 1.5; maxY += 1.0;
   }
@@ -231,7 +260,7 @@ export function buildPlacedComponents(): PlacedComponent[] {
   comps.push({
     ref: 'F1',
     value: '500mA_PPTC',
-    footprint: 'Fuse:Fuse_Radial_D7.5mm_P5.08mm',
+    footprint: 'Capacitor_THT:C_Disc_D7.5mm_W4.4mm_P5.00mm',
     x: 27.94,
     y: 17.78,
     rot: 0,
@@ -242,7 +271,7 @@ export function buildPlacedComponents(): PlacedComponent[] {
   comps.push({
     ref: 'SW1',
     value: 'PWR_SPDT',
-    footprint: 'Button_Switch_THT:SW_Slide_1P2T_CK_OS102011MS2Q',
+    footprint: 'Button_Switch_THT:SW_Slide_SPDT_Straight_CK_OS102011MS2Q',
     x: 38.1,
     y: 17.78,
     rot: 0,
@@ -253,7 +282,7 @@ export function buildPlacedComponents(): PlacedComponent[] {
   comps.push({
     ref: 'C1',
     value: '100uF_16V',
-    footprint: 'Capacitor_THT:CP_Radial_D5.0mm_P2.00mm',
+    footprint: 'Capacitor_THT:CP_Radial_D5.0mm_P2.50mm',
     x: 48.26,
     y: 17.78,
     rot: 0,
@@ -351,7 +380,7 @@ export function buildPlacedComponents(): PlacedComponent[] {
   comps.push({
     ref: 'RV1',
     value: '100k_LIN',
-    footprint: 'Potentiometer_THT:Potentiometer_Bourns_3362P_Vertical',
+    footprint: 'Potentiometer_THT:Potentiometer_Bourns_3296W_Vertical',
     x: 43.18,
     y: 45.72,
     rot: 0,
@@ -362,7 +391,7 @@ export function buildPlacedComponents(): PlacedComponent[] {
   comps.push({
     ref: 'C3',
     value: '15uF_16V',
-    footprint: 'Capacitor_THT:CP_Radial_D5.0mm_P2.00mm',
+    footprint: 'Capacitor_THT:CP_Radial_D5.0mm_P2.50mm',
     x: 15.24,
     y: 58.42,
     rot: 0,
@@ -551,7 +580,7 @@ export function buildPlacedComponents(): PlacedComponent[] {
   comps.push({
     ref: 'SW2',
     value: 'MODE_SPDT',
-    footprint: 'Button_Switch_THT:SW_Slide_1P2T_CK_OS102011MS2Q',
+    footprint: 'Button_Switch_THT:SW_Slide_SPDT_Straight_CK_OS102011MS2Q',
     x: 53.34,
     y: 93.98,
     rot: 0,
@@ -626,11 +655,12 @@ export function buildPlacedComponents(): PlacedComponent[] {
 
     segOrder.forEach((seg, idx) => {
       const rNum = col.rStart + idx;
+      // Generous 3.81mm (150 mil = 6 x 0.635mm grid) pitch centered under DS1/DS2/DS3 -> zero courtyard or silkscreen overlap!
       comps.push({
         ref: `R${rNum}`,
         value: '330R',
-        footprint: 'Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Vertical',
-        x: col.x - 2.54 + idx * 2.54,
+        footprint: 'Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal',
+        x: Math.round((col.x - 6.35 + idx * 3.81) * 1000) / 1000,
         y: 34.29,
         rot: 0,
         kind: 'res_v',
@@ -759,7 +789,7 @@ export function buildPlacedComponents(): PlacedComponent[] {
   comps.push({
     ref: 'SW3',
     value: 'DIR_SPDT',
-    footprint: 'Button_Switch_THT:SW_Slide_1P2T_CK_OS102011MS2Q',
+    footprint: 'Button_Switch_THT:SW_Slide_SPDT_Straight_CK_OS102011MS2Q',
     x: 78.74,
     y: 96.52,
     rot: 0,
@@ -882,7 +912,7 @@ export function buildPlacedComponents(): PlacedComponent[] {
   comps.push({
     ref: 'D1',
     value: '1N4148',
-    footprint: 'Diode_THT:D_DO-35_SOD27_P7.62mm_Vertical',
+    footprint: 'Diode_THT:D_DO-35_SOD27_P7.62mm_Horizontal',
     x: 170.18,
     y: 66.04,
     rot: 0,
@@ -892,7 +922,7 @@ export function buildPlacedComponents(): PlacedComponent[] {
   comps.push({
     ref: 'R30',
     value: '1k',
-    footprint: 'Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Vertical',
+    footprint: 'Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal',
     x: 175.26,
     y: 66.04,
     rot: 0,
@@ -913,7 +943,7 @@ export function buildPlacedComponents(): PlacedComponent[] {
   comps.push({
     ref: 'D2',
     value: '1N4148',
-    footprint: 'Diode_THT:D_DO-35_SOD27_P7.62mm_Vertical',
+    footprint: 'Diode_THT:D_DO-35_SOD27_P7.62mm_Horizontal',
     x: 170.18,
     y: 88.9,
     rot: 0,
@@ -923,7 +953,7 @@ export function buildPlacedComponents(): PlacedComponent[] {
   comps.push({
     ref: 'R31',
     value: '1k',
-    footprint: 'Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Vertical',
+    footprint: 'Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal',
     x: 175.26,
     y: 88.9,
     rot: 0,
@@ -946,14 +976,14 @@ export function buildPlacedComponents(): PlacedComponent[] {
     ['C9', 15.24, 35.56],
     ['C10', 55.88, 66.04],
     ['C11', 55.88, 38.1],
-    ['C12', 139.7, 81.28],
-    ['C13', 111.76, 81.28],
+    ['C12', 140.97, 81.28],
+    ['C13', 113.03, 81.28],
     ['C14', 83.82, 81.28],
     ['C15', 124.46, 93.98],
     ['C16', 101.6, 93.98],
     ['C17', 147.32, 93.98],
-    ['C18', 139.7, 58.42],
-    ['C19', 111.76, 58.42],
+    ['C18', 140.97, 58.42],
+    ['C19', 113.03, 58.42],
     ['C20', 83.82, 58.42],
   ];
   for (const [ref, bx, by] of bypassLocations) {
