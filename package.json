@@ -14,7 +14,9 @@
     "lint": "tsc --noEmit"
   },
   "dependencies": {
+    "@types/katex": "^0.16.8",
     "@types/three": "^0.187.0",
+    "katex": "^0.19.1",
     "lucide-react": "^0.546.0",
     "react": "^19.0.1",
     "react-dom": "^19.0.1",

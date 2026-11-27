@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "katex/dist/katex.min.css";
 @custom-variant dark (&:where(.dark, .dark *, [data-theme="dark"], [data-theme="dark"] *));
 
 @theme {
@@ -84,7 +85,8 @@
 
 .font-arabic {
   font-family: var(--font-arabic);
-  letter-spacing: 0.005em;
+  letter-spacing: 0;
+  font-feature-settings: normal;
 }
 
 /* Micro-Label: 10.5px, uppercase, tracking 0.12em, monospace */
@@ -101,7 +103,8 @@
 .font-arabic .type-micro-ar {
   font-family: var(--font-arabic);
   text-transform: none;
-  letter-spacing: 0.01em;
+  letter-spacing: 0;
+  font-feature-settings: normal;
   font-size: 0.72rem;
 }
 
@@ -123,7 +126,8 @@
   font-family: var(--font-arabic);
   font-size: 0.9375rem; /* 15px */
   line-height: 1.85;
-  letter-spacing: 0.005em;
+  letter-spacing: 0;
+  font-feature-settings: normal;
 }
 
 /* Section Heading: 18px–22px, tight Space Grotesk display tracking */
@@ -176,6 +180,28 @@
   unicode-bidi: isolate;
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
+}
+
+/* KaTeX LaTeX typography isolation, dual-theme color inheritance & responsive display fit */
+.katex-ltr {
+  direction: ltr;
+  unicode-bidi: isolate;
+  color: inherit;
+}
+
+.katex-ltr .katex {
+  font-size: 1em;
+  color: inherit;
+  line-height: 1.3;
+}
+
+.katex-display-wrap .katex-display {
+  margin: 0.35rem 0;
+  text-align: center;
+}
+
+.katex-display-wrap .katex {
+  font-size: 1.03em;
 }
 
 /* Hairline vertical key-value divider */
@@ -377,5 +403,10 @@ input[type="range"].bench-slider::-moz-range-thumb {
 
   .print-diagram .diagram-line {
     stroke: #334155 !important;
+  }
+
+  .katex-ltr,
+  .katex-ltr .katex {
+    color: #0f172a !important;
   }
 }

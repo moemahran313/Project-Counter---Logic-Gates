@@ -15,10 +15,12 @@ import type { CircuitState } from '../engine/circuitEngine';
 import type { UiLocale } from '../utils/i18n';
 import {
   DipPinoutGallery,
+  LogicGateSchematicExplorer,
   ModernAcademyEmblemSlot,
   StageSignalFlowDiagram,
   TimingAndDebounceDiagram,
 } from './ManualDiagrams';
+import { LatexMath } from './LatexMath';
 
 export type ManualScenarioId =
   | 'up_wrap_100'
@@ -539,7 +541,8 @@ interface TechnicalEquationProps {
   index: string;
   labelEn: string;
   labelAr: string;
-  equation: string;
+  equations: string[];
+  liveEvalMath?: string;
   captionEn?: string;
   captionAr?: string;
   showEn: boolean;
@@ -548,20 +551,21 @@ interface TechnicalEquationProps {
 }
 
 /**
- * Clean Tektronix / Horowitz & Hill horizontal-ruled equation block (zero thick left stripes, zero nested card chrome)
+ * Clean Tektronix / Horowitz & Hill horizontal-ruled LaTeX derivation block
  */
 const TechnicalEquation: React.FC<TechnicalEquationProps> = ({
   index,
   labelEn,
   labelAr,
-  equation,
+  equations,
+  liveEvalMath,
   captionEn,
   captionAr,
   showEn,
   showAr,
   isPureAr,
 }) => (
-  <div className="print-avoid-break py-3.5 border-y border-slate-200 dark:border-slate-800/90 flex flex-col gap-2">
+  <div className="print-avoid-break py-4 border-y border-slate-200 dark:border-slate-800/90 flex flex-col gap-2.5">
     <div className="flex flex-wrap items-baseline justify-between gap-2 text-xs">
       <span className="font-mono text-[11px] font-semibold text-amber-700 dark:text-amber-400">
         {isPureAr ? labelAr : showAr && showEn ? `${labelEn} · ${labelAr}` : labelEn}
@@ -570,12 +574,29 @@ const TechnicalEquation: React.FC<TechnicalEquationProps> = ({
         ({index})
       </span>
     </div>
-    <div
-      dir="ltr"
-      className="font-mono text-xs sm:text-[13px] text-slate-900 dark:text-slate-100 print-ink tabular-nums overflow-x-auto leading-relaxed py-0.5"
-    >
-      {equation}
+
+    <div className="flex flex-col gap-1.5 py-0.5">
+      {equations.map((eq) => (
+        <LatexMath key={eq} math={eq} displayMode className="text-sm sm:text-[15px]" />
+      ))}
     </div>
+
+    {liveEvalMath && (
+      <div
+        dir="ltr"
+        className="print-recessed border-t border-slate-200/80 dark:border-slate-800/80 pt-2.5 flex flex-col gap-1"
+      >
+        <span className="font-mono text-[11px] font-semibold text-amber-700 dark:text-amber-400">
+          {isPureAr ? 'القيمة المحسوبة حياً' : 'Live Parameter Substitution'}
+        </span>
+        <LatexMath
+          math={liveEvalMath}
+          displayMode
+          className="text-xs sm:text-[13.5px] text-amber-800 dark:text-amber-300"
+        />
+      </div>
+    )}
+
     {(captionEn || captionAr) && (
       <div className="flex flex-col gap-1 text-xs text-slate-600 dark:text-slate-400 print-muted leading-relaxed">
         {showEn && captionEn && <p dir="ltr">{captionEn}</p>}
@@ -774,11 +795,20 @@ export const ProjectManualView: React.FC<ProjectManualViewProps> = ({
   const showAr = lang === 'ar' || lang === 'dual';
   const isPureAr = lang === 'ar';
 
-  // Derived BCD explorer values
+  // Derived BCD explorer & live NE555P / 5161AS LaTeX substitution values
   const expH = Math.floor(explorerVal / 100);
   const expT = Math.floor((explorerVal % 100) / 10);
   const expU = explorerVal % 10;
   const segs = SEG_MAP[expU] ?? SEG_MAP[0];
+  const countLitSegs = (d: number) =>
+    Object.values(SEG_MAP[d] ?? SEG_MAP[0]).filter(Boolean).length;
+  const litH = countLitSegs(expH);
+  const litT = countLitSegs(expT);
+  const litU = countLitSegs(expU);
+  const totalLitSegs = litH + litT + litU;
+  const liveDispCurrentMa = totalLitSegs * 8.79;
+  const liveLedPowerMw = totalLitSegs * 2.0 * 8.79;
+
   const liveCount = liveState ? liveState.hundreds * 100 + liveState.tens * 10 + liveState.units : null;
   const liveFreq = liveState?.freqHz ?? 1.5;
   const livePeriodMs = Math.round(1000 / liveFreq);
@@ -786,6 +816,10 @@ export const ProjectManualView: React.FC<ProjectManualViewProps> = ({
     0,
     Math.min(100, Math.round((((1.44 / (liveFreq * 15e-6) - 3300) / 2 - 3300) / 1000) * 10) / 10)
   );
+  const rv1Ohms = estRv1Kohm * 1000;
+  const liveThMs = Math.LN2 * (3300 + 3300 + rv1Ohms) * 15e-6 * 1000;
+  const liveTlMs = Math.LN2 * (3300 + rv1Ohms) * 15e-6 * 1000;
+  const liveDutyPct = ((3300 + 3300 + rv1Ohms) / (3300 + 2 * (3300 + rv1Ohms))) * 100;
 
   // Active 74HC192 operating mode derived from live simulator state
   const live192ModeKey = useMemo(() => {
@@ -965,12 +999,12 @@ export const ProjectManualView: React.FC<ProjectManualViewProps> = ({
         <div className="flex flex-col gap-4">
           {showEn && (
             <p dir="ltr" className="text-[15px] text-slate-700 dark:text-slate-300 print-muted leading-[1.72]">
-              The system implements a deterministic <strong className="text-slate-900 dark:text-slate-100 print-ink">000–100 modulo-101 synchronous Up/Down decimal counter</strong> using discrete <span className="font-mono text-slate-900 dark:text-slate-200 print-ink">74HC</span> high-speed CMOS logic and an <span className="font-mono text-slate-900 dark:text-slate-200 print-ink">NE555P</span> astable timebase—without a microcontroller or programmable memory. All timing margins, bounce suppression, carry/borrow propagation, boundary interlocks, and static 7-segment drive currents are enforced strictly in hardware.
+              The system implements a deterministic <strong className="text-slate-900 dark:text-slate-100 print-ink">000–100 modulo-101 synchronous Up/Down decimal counter</strong> using discrete <span className="font-mono text-slate-900 dark:text-slate-200 print-ink">74HC</span> high-speed CMOS logic and an <span className="font-mono text-slate-900 dark:text-slate-200 print-ink">NE555P</span> astable timebase—without a microcontroller, firmware loop, or programmable memory. Every electrical constraint is solved directly in hardware: reverse-polarity crowbar protection with zero series rail loss, local sub-nanosecond decoupling, asymmetric <span className="font-mono">RC</span> Schmitt debouncing, idle-HIGH dual-clock gating, race-free <LatexMath math="1.0\;\mu\text{s}" /> boundary pulse stretching, and flicker-free static DC segment driving.
             </p>
           )}
           {showAr && (
             <p dir="rtl" className="text-[15px] text-slate-700 dark:text-slate-300 print-muted font-arabic leading-[1.85]">
-              ينفّذ هذا التصميم <strong className="text-slate-900 dark:text-slate-100 print-ink">عدّاداً عشرياً متزامناً من 000 إلى 100</strong> بالكامل عبر شرائح <span dir="ltr" className="tech-ltr text-slate-900 dark:text-slate-200 print-ink">74HC</span> المنفصلة ومذبذب <span dir="ltr" className="tech-ltr text-slate-900 dark:text-slate-200 print-ink">NE555P</span> دون أي متحكم دقيق. وتُضبط جميع الوظائف من إزالة الارتداد، وتسلسل الحمل والاستلاف، ومنع سباق الإشارات عند الحدود <span dir="ltr" className="tech-ltr">000–100</span>، وقيادة الشاشات السباعية بالعتاد الفعلي الخالص.
+              ينفّذ هذا التصميم <strong className="text-slate-900 dark:text-slate-100 print-ink">عدّاداً عشرياً متزامناً من 000 إلى 100 (معامل عدّ 101)</strong> بالكامل عبر شرائح <span dir="ltr" className="tech-ltr text-slate-900 dark:text-slate-200 print-ink">74HC</span> المنفصلة ومذبذب <span dir="ltr" className="tech-ltr text-slate-900 dark:text-slate-200 print-ink">NE555P</span> دون أي متحكم دقيق أو برمجيات. وتُعالج كل مسألة فيزيائية وزمنية بالعتاد الصرف: حماية عكس القطبية بدون هبوط جهد، وعزل موضعي لتيارات التبديل السريعة، وإزالة ارتداد الأزرار، وإبقاء خطوط الساعة الخاملة مرتفعة، وتمديد نبضات الحدود لمدة <LatexMath math="1.0\;\mu\text{s}" /> لمنع سباق البوابات، وقيادة ثابتة للشاشات بدون وميض.
             </p>
           )}
         </div>
@@ -1046,26 +1080,66 @@ export const ProjectManualView: React.FC<ProjectManualViewProps> = ({
           }
         />
 
-        <div className="flex flex-col gap-4">
-          {showEn && (
-            <p dir="ltr" className="text-[15px] text-slate-700 dark:text-slate-300 print-muted leading-[1.72]">
-              External 5.00V DC enters at center-positive barrel jack <span className="font-mono text-slate-900 dark:text-slate-100 print-ink">J1</span>, passes through resettable PPTC polyfuse <span className="font-mono text-slate-900 dark:text-slate-100 print-ink">F1</span> (500 mA hold / 1.0 A trip) and SPDT master power switch <span className="font-mono text-slate-900 dark:text-slate-100 print-ink">SW1</span>. Shunt Schottky diode <span className="font-mono text-slate-900 dark:text-slate-100 print-ink">D3 (1N5819, V_f ≈ 0.35 V)</span> clamps accidental reverse voltage across the rail until <span className="font-mono">F1</span> opens thermally, protecting all 12 CMOS ICs below their 6.0 V absolute maximum rating. Bulk capacitor <span className="font-mono">C1 (100 µF)</span> alongside twelve local <span className="font-mono">100 nF</span> ceramic bypasses (<span className="font-mono">C9–C20</span>) placed within 6 mm of every <span className="font-mono">VCC/GND</span> pin pair absorbs high-speed edge current spikes.
-            </p>
-          )}
-          {showAr && (
-            <p dir="rtl" className="text-[15px] text-slate-700 dark:text-slate-300 print-muted font-arabic leading-[1.85]">
-              يدخل الجهد المنظّم <span dir="ltr" className="tech-ltr">5.00V DC</span> عبر المقبس <span dir="ltr" className="tech-ltr text-slate-900 dark:text-slate-100 print-ink">J1</span> مروراً بالفيوز الحراري <span dir="ltr" className="tech-ltr text-slate-900 dark:text-slate-100 print-ink">F1 (500 mA)</span> ومفتاح التشغيل <span dir="ltr" className="tech-ltr text-slate-900 dark:text-slate-100 print-ink">SW1</span>، بينما يقصر دايود شوتكي <span dir="ltr" className="tech-ltr text-slate-900 dark:text-slate-100 print-ink">D3 (1N5819)</span> أي عكس للقطبية لحماية الشرائح تحت الحد الأقصى <span dir="ltr" className="tech-ltr">6.0V</span>. ويعزل المكثف الرئيسي <span dir="ltr" className="tech-ltr">C1 (100 µF)</span> و12 مكثف سيراميك <span dir="ltr" className="tech-ltr">C9–C20 (100 nF)</span> ضوضاء التبديل السريع بجوار كل شريحة.
-            </p>
-          )}
+        <div className="flex flex-col gap-5">
+          {/* 2.1 Shunt Crowbar vs Series Blocking */}
+          <div className="flex flex-col gap-2">
+            {showEn && (
+              <h3 dir="ltr" className="text-[13px] font-mono font-semibold text-slate-900 dark:text-slate-200 print-ink">
+                2.1 Shunt Crowbar Protection vs. Series Diode Loss
+              </h3>
+            )}
+            {showAr && (
+              <h3 dir="rtl" className="text-xs font-semibold text-slate-800 dark:text-slate-300 print-ink font-arabic">
+                2.1 الحماية التفرعية (Crowbar) مقابل الدايود المتوالي
+              </h3>
+            )}
+            {showEn && (
+              <p dir="ltr" className="text-[15px] text-slate-700 dark:text-slate-300 print-muted leading-[1.72]">
+                External <LatexMath math="5.00\text{ V}" /> DC enters at center-positive jack <span className="font-mono text-slate-900 dark:text-slate-100 print-ink">J1</span> through resettable PPTC polyfuse <span className="font-mono text-slate-900 dark:text-slate-100 print-ink">F1</span> (<LatexMath math="500\text{ mA}" /> hold / <LatexMath math="1.0\text{ A}" /> trip) and switch <span className="font-mono text-slate-900 dark:text-slate-100 print-ink">SW1</span>. Rather than wiring a diode in series—which steals <LatexMath math="0.35\text{–}0.70\text{ V}" /> continuously from the bus, starving <span className="font-mono">74HC</span> noise margins and dimming LEDs—Schottky diode <span className="font-mono text-slate-900 dark:text-slate-100 print-ink">D3</span> (<span className="font-mono">1N5819</span>, <LatexMath math="V_f \approx 0.35\text{ V}" />) is placed as a reverse-biased shunt crowbar downstream of <span className="font-mono">F1</span>. Under normal polarity <span className="font-mono">D3</span> conducts zero current (<LatexMath math="0\text{ V}" /> rail drop); if wired backwards, <span className="font-mono">D3</span> clamps the rail to <LatexMath math="-0.35\text{ V}" /> while forcing high fault current through <span className="font-mono">F1</span> until it trips thermally, keeping all 12 CMOS ICs safely below their <LatexMath math="6.0\text{ V}" /> absolute limit.
+              </p>
+            )}
+            {showAr && (
+              <p dir="rtl" className="text-[15px] text-slate-700 dark:text-slate-300 print-muted font-arabic leading-[1.85]">
+                يدخل جهد <LatexMath math="5.00\text{ V}" /> عبر المقبس <span dir="ltr" className="tech-ltr text-slate-900 dark:text-slate-100 print-ink">J1</span> مروراً بالفيوز الحراري <span dir="ltr" className="tech-ltr text-slate-900 dark:text-slate-100 print-ink">F1</span> (<LatexMath math="500\text{ mA}" />) والمفتاح <span dir="ltr" className="tech-ltr text-slate-900 dark:text-slate-100 print-ink">SW1</span>. لم يُوضع الدايود على التوالي لأنه يقتطع <LatexMath math="0.35\text{–}0.70\text{ V}" /> من خط التغذية فيُضعف هوامش الضوضاء في شرائح <span dir="ltr" className="tech-ltr">74HC</span> ويُخفت إضاءة الشاشات؛ بل وُصل دايود شوتكي <span dir="ltr" className="tech-ltr text-slate-900 dark:text-slate-100 print-ink">D3 (1N5819)</span> على التوازي كقاطع حماية بعد <span dir="ltr" className="tech-ltr">F1</span>. في الوضع الطبيعي لا يمر به تيار (هبوط جهد صفر)، وعند عكس القطبية يُقيد الجهد عند <LatexMath math="-0.35\text{ V}" /> ويفصل <span dir="ltr" className="tech-ltr">F1</span> حرارياً قبل تلف الشرائح عند <LatexMath math="6.0\text{ V}" />.
+              </p>
+            )}
+          </div>
+
+          {/* 2.2 Bulk Electrolytic vs Local Ceramic Decoupling + POR Trace */}
+          <div className="flex flex-col gap-2 pt-2 border-t border-slate-200/70 dark:border-slate-800/70">
+            {showEn && (
+              <h3 dir="ltr" className="text-[13px] font-mono font-semibold text-slate-900 dark:text-slate-200 print-ink">
+                2.2 Trace Inductance, Local Decoupling &amp; POR Chain
+              </h3>
+            )}
+            {showAr && (
+              <h3 dir="rtl" className="text-xs font-semibold text-slate-800 dark:text-slate-300 print-ink font-arabic">
+                2.2 محاثة المسارات والعزل الموضعي ومسار تصفير التشغيل (POR)
+              </h3>
+            )}
+            {showEn && (
+              <p dir="ltr" className="text-[15px] text-slate-700 dark:text-slate-300 print-muted leading-[1.72]">
+                Bulk electrolytic <span className="font-mono">C1</span> (<LatexMath math="100\;\mu\text{F}" />) stabilizes low-frequency load steps, yet fails against <LatexMath math="< 10\text{ ns}" /> CMOS switching edges: electrolytic foil carries high <span className="font-mono">ESL</span>, and several centimeters of copper trace add <LatexMath math="10\text{–}30\text{ nH}" /> of inductance where rapid <LatexMath math="L \cdot di/dt" /> transients dip the local rail. Placing twelve low-ESL <LatexMath math="100\text{ nF}" /> ceramic capacitors (<span className="font-mono">C9–C20</span>) within <LatexMath math="6\text{ mm}" /> across every IC&apos;s <span className="font-mono">VCC/GND</span> pair provides instantaneous charge delivery. At power-up, discharged <span className="font-mono">C6</span> (<LatexMath math="0\text{ V}" />) charges through <span className="font-mono">R5 + R33</span> along the deterministic reset chain: <span className="font-mono text-slate-900 dark:text-slate-100 print-ink">C6 (0 V) → R33 (2.2 kΩ limiter) → U2B (74HC14N Pins 3→4) → U9A (74HC32 OR Pins 1/2→3) → MR_ALL → U4–U6 Pin 14</span>, booting all decades strictly to <span className="font-mono">000</span>.
+              </p>
+            )}
+            {showAr && (
+              <p dir="rtl" className="text-[15px] text-slate-700 dark:text-slate-300 print-muted font-arabic leading-[1.85]">
+                يعجز المكثف الرئيسي <span dir="ltr" className="tech-ltr">C1</span> (<LatexMath math="100\;\mu\text{F}" />) وحده أمام حواف تبديل <span dir="ltr" className="tech-ltr">CMOS</span> الأسرع من <LatexMath math="10\text{ ns}" /> بسبب محاثته الداخلية ومحاثة مسارات النحاس (<LatexMath math="L\cdot di/dt" />)؛ لذا خُصص 12 مكثف سيراميك (<span dir="ltr" className="tech-ltr">C9–C20, 100 nF</span>) على بُعد <LatexMath math="\le 6\text{ mm}" /> من تغذية كل شريحة. وعند التشغيل يبدأ <span dir="ltr" className="tech-ltr">C6</span> فارغاً (<LatexMath math="0\text{ V}" />) ليشحن عبر مسار التصفير: <span dir="ltr" className="tech-ltr text-slate-900 dark:text-slate-100 print-ink">C6 → R33 (2.2 kΩ) → U2B (3→4) → U9A (1/2→3) → MR_ALL → U4–U6 Pin 14</span> فيبدأ العداد دائماً عند <span dir="ltr" className="tech-ltr">000</span>.
+              </p>
+            )}
+          </div>
         </div>
 
         <TechnicalEquation
           index="Eq. 2.1"
-          labelEn="Power-On Reset (POR) RC Time Constant & Supply Budget"
-          labelAr="الثابت الزمني لتصفير التشغيل وميزانية الطاقة"
-          equation="τ_POR = (R5 + R33) · C6 = (10 kΩ + 2.2 kΩ) × 100 nF = 1.22 ms   |   t_rst ≈ τ_POR · ln(5.0 / (5.0 - 3.15)) ≈ 1.21 ms"
-          captionEn="At power-up C6 starts at 0 V, driving U2B Pin 4 HIGH via Schmitt threshold V_T+ ≈ 3.15 V for ~1.2 ms. U9A (74HC32 OR) combines POR and BTN_RST into MR_ALL so U4–U6 Pin 14 always boot cleanly at 000."
-          captionAr="يبدأ C6 فارغاً (0V) فيُخرج U2B (طرف 4) نبضة مرتفعة لمدة ~1.22 ms تمر عبر U9A إلى MR_ALL (طرف 14 في U4–U6) لضمان بدء العرض عند 000 دائماً."
+          labelEn="Power-On Reset (POR) RC Time Constant & Threshold Duration"
+          labelAr="الثابت الزمني لتصفير التشغيل وزمن تجاوز العتبة"
+          equations={[
+            '\\tau_{\\text{POR}} = (R_5 + R_{33}) \\cdot C_6 = (10\\text{ k}\\Omega + 2.2\\text{ k}\\Omega) \\times 100\\text{ nF} = 1.22\\text{ ms}',
+            't_{\\text{rst}} = \\tau_{\\text{POR}} \\cdot \\ln\\!\\left(\\frac{V_{CC}}{V_{CC} - V_{T+}}\\right) \\approx 1.22\\text{ ms} \\cdot \\ln\\!\\left(\\frac{5.00}{5.00 - 3.15}\\right) \\approx 1.21\\text{ ms}',
+          ]}
+          captionEn="At power-up C6 starts at 0 V, driving U2B Pin 4 HIGH via Schmitt positive threshold V_T+ ≈ 3.15 V for 1.21 ms. U9A (74HC32 OR) combines POR and BTN_RST into MR_ALL so U4–U6 Pin 14 always boot cleanly at 000."
+          captionAr="يبدأ C6 فارغاً (0V) فيُخرج U2B (طرف 4) نبضة مرتفعة لمدة ~1.21 ms تمر عبر U9A إلى MR_ALL (طرف 14 في U4–U6) لضمان بدء العرض عند 000 دائماً."
           showEn={showEn}
           showAr={showAr}
           isPureAr={isPureAr}
@@ -1085,17 +1159,54 @@ export const ProjectManualView: React.FC<ProjectManualViewProps> = ({
           }
         />
 
-        <div className="flex flex-col gap-4">
-          {showEn && (
-            <p dir="ltr" className="text-[15px] text-slate-700 dark:text-slate-300 print-muted leading-[1.72]">
-              Quad 2-input multiplexer <span className="font-mono text-slate-900 dark:text-slate-100 print-ink">U3 (74HC157N)</span> selects the system clock via <span className="font-mono">Pin 1 (SELECT)</span> driven by <span className="font-mono">SW2</span>: either astable timer <span className="font-mono">U1 (NE555P, Pin 3)</span> or Schmitt-conditioned manual button <span className="font-mono">BTN_CLK</span>. Because tactile switches exhibit 5–15 ms contact chatter on closure and release, <span className="font-mono">R4 (10 kΩ)</span>, current-limiting <span className="font-mono">R32 (2.2 kΩ)</span>, and <span className="font-mono">C5 (100 nF)</span> integrate high-frequency bounce prior to <span className="font-mono">U2A (74HC14N, Pin 1 → Pin 2)</span>, whose 1.55 V hysteresis band prevents false clock edges.
-            </p>
-          )}
-          {showAr && (
-            <p dir="rtl" className="text-[15px] text-slate-700 dark:text-slate-300 print-muted font-arabic leading-[1.85]">
-              يختار الموزع الرباعي <span dir="ltr" className="tech-ltr text-slate-900 dark:text-slate-100 print-ink">U3 (74HC157N · Pin 1 SELECT)</span> مصدر الساعة عبر <span dir="ltr" className="tech-ltr">SW2</span> بين المذبذب <span dir="ltr" className="tech-ltr">U1 (NE555P · Pin 3)</span> والزر اليدوي <span dir="ltr" className="tech-ltr">BTN_CLK</span>. ولكبح الارتداد الميكانيكي (<span dir="ltr" className="tech-ltr">5–15 ms</span>)، يُرشَّح الجهد عبر <span dir="ltr" className="tech-ltr">R4 (10 kΩ)</span> و<span dir="ltr" className="tech-ltr">R32 (2.2 kΩ)</span> و<span dir="ltr" className="tech-ltr">C5 (100 nF)</span> قبل دخوله إلى بوابة شميت <span dir="ltr" className="tech-ltr">U2A (74HC14N · Pin 1 → Pin 2)</span> ذات فجوة الهسترة <span dir="ltr" className="tech-ltr">1.55 V</span>.
-            </p>
-          )}
+        <div className="flex flex-col gap-5">
+          {/* 3.1 Why Standard 74HC04 Oscillates vs 74HC14N Schmitt */}
+          <div className="flex flex-col gap-2">
+            {showEn && (
+              <h3 dir="ltr" className="text-[13px] font-mono font-semibold text-slate-900 dark:text-slate-200 print-ink">
+                3.1 Why 74HC04 Fails on Slow RC Edges vs. 74HC14N Hysteresis
+              </h3>
+            )}
+            {showAr && (
+              <h3 dir="rtl" className="text-xs font-semibold text-slate-800 dark:text-slate-300 print-ink font-arabic">
+                3.1 لماذا تتذبذب 74HC04 مع حواف RC البطيئة مقارنةً ببوابة شميت 74HC14N
+              </h3>
+            )}
+            {showEn && (
+              <p dir="ltr" className="text-[15px] text-slate-700 dark:text-slate-300 print-muted leading-[1.72]">
+                Quad 2-to-1 multiplexer <span className="font-mono text-slate-900 dark:text-slate-100 print-ink">U3 (74HC157N)</span> selects the system clock via <span className="font-mono">Pin 1 (SELECT)</span> driven by <span className="font-mono">SW2</span> (stabilized by pull-down <span className="font-mono">R34</span> against break-before-make slide bounce) between astable timer <span className="font-mono">U1 (NE555P, Pin 3)</span> and manual key <span className="font-mono">BTN_CLK</span>. Because mechanical contacts bounce for <LatexMath math="5\text{–}15\text{ ms}" />, <span className="font-mono">R4/R32/C5</span> slows the node edge—which would cause a standard unbuffered <span className="font-mono">74HC04</span> inverter to dwell in its linear crossover band, amplifying millivolt noise into multi-pulse bursts and severe shoot-through current. <span className="font-mono text-slate-900 dark:text-slate-100 print-ink">U2A (74HC14N)</span> solves this using regenerative positive feedback that separates switching thresholds by <LatexMath math="\Delta V_{\text{hyst}} \approx 1.55\text{ V}" /> (<LatexMath math="V_{T+} \approx 3.15\text{ V},\;V_{T-} \approx 1.60\text{ V}" />), guaranteeing a single monotonic step edge per press.
+              </p>
+            )}
+            {showAr && (
+              <p dir="rtl" className="text-[15px] text-slate-700 dark:text-slate-300 print-muted font-arabic leading-[1.85]">
+                يختار الموزع <span dir="ltr" className="tech-ltr text-slate-900 dark:text-slate-100 print-ink">U3 (74HC157N)</span> مصدر الساعة عبر <span dir="ltr" className="tech-ltr">SW2</span> (مع مقاومة السحب <span dir="ltr" className="tech-ltr">R34</span> لمنع طفو المدخل أثناء التحريك) بين المذبذب <span dir="ltr" className="tech-ltr">U1 (NE555P)</span> والزر <span dir="ltr" className="tech-ltr">BTN_CLK</span>. عند إبطاء حافة الارتداد (<LatexMath math="5\text{–}15\text{ ms}" />) عبر <span dir="ltr" className="tech-ltr">R4/R32/C5</span>، تتذبذب البوابة التقليدية <span dir="ltr" className="tech-ltr">74HC04</span> عند عبور منطقة الانتقال الخطية فتنتج نبضات مضاعفة. بينما تُحقق <span dir="ltr" className="tech-ltr text-slate-900 dark:text-slate-100 print-ink">U2A (74HC14N)</span> فجوة هسترة قدرها <LatexMath math="\Delta V_{\text{hyst}} \approx 1.55\text{ V}" /> تضمن حافة نبضية واحدة صارمة لكل ضغطة.
+              </p>
+            )}
+          </div>
+
+          {/* 3.2 Dual-Clock Idle-HIGH Rule */}
+          <div className="flex flex-col gap-2 pt-2 border-t border-slate-200/70 dark:border-slate-800/70">
+            {showEn && (
+              <h3 dir="ltr" className="text-[13px] font-mono font-semibold text-slate-900 dark:text-slate-200 print-ink">
+                3.2 The 74HC192N Idle-HIGH Dual-Clock Rule (U8A–U8C)
+              </h3>
+            )}
+            {showAr && (
+              <h3 dir="rtl" className="text-xs font-semibold text-slate-800 dark:text-slate-300 print-ink font-arabic">
+                3.2 قاعدة إبقاء مدخل الساعة غير النشط مرتفعاً (HIGH) عبر U8A–U8C
+              </h3>
+            )}
+            {showEn && (
+              <p dir="ltr" className="text-[15px] text-slate-700 dark:text-slate-300 print-muted leading-[1.72]">
+                Unlike single-clock counters with a mode pin, the <span className="font-mono">74HC192N</span> has separate positive-edge inputs—<span className="font-mono">Pin 5 (CPU)</span> and <span className="font-mono">Pin 4 (CPD)</span>—whose datasheet mandates that whichever clock line is inactive <em>must remain held HIGH (<LatexMath math="+5\text{ V}" />)</em>; if the unused line idled LOW, the internal carry/borrow steering latches would corrupt or fire false counts whenever direction changes. Therefore, <span className="font-mono">U7A/U7B</span> (<span className="font-mono">74HC08 AND</span>) followed by inverters <span className="font-mono">U8A–U8C</span> (<span className="font-mono">74HC04</span>) implement NAND clock-gating from <span className="font-mono">SW3</span>: both <span className="font-mono">CPU_IN</span> and <span className="font-mono">CPD_IN</span> park safely HIGH at <LatexMath math="5.0\text{ V}" /> between beats, and active-LOW clock pulses (<LatexMath math="5\text{ V} \to 0\text{ V} \to 5\text{ V}" />) route exclusively to the selected rail without ever glitching on <span className="font-mono">SW3</span> toggle.
+              </p>
+            )}
+            {showAr && (
+              <p dir="rtl" className="text-[15px] text-slate-700 dark:text-slate-300 print-muted font-arabic leading-[1.85]">
+                تشترط ورقة مواصفات <span dir="ltr" className="tech-ltr">74HC192N</span> بقاء مدخل الساعة غير المستخدم في مستوى مرتفع (<LatexMath math="+5\text{ V}" />) دائماً؛ لأن بقاءه منخفضاً يُسبّب قفزات عدّ خاطئة عند تبديل الاتجاه. لذلك تنفّذ البوابات <span dir="ltr" className="tech-ltr">U7A/B</span> مع العواكس <span dir="ltr" className="tech-ltr">U8A–U8C</span> بوابات <span dir="ltr" className="tech-ltr">NAND</span> تضمن بقاء خطي <span dir="ltr" className="tech-ltr">CPU_IN</span> و<span dir="ltr" className="tech-ltr">CPD_IN</span> مرتفعين (<LatexMath math="5.0\text{ V}" />) في الخمول وتمرير النبضة للخط المختار عبر <span dir="ltr" className="tech-ltr">SW3</span> فقط.
+              </p>
+            )}
+          </div>
         </div>
 
         {/* Fig. 3.1: Dual-Panel NE555P RC Oscillator & Schmitt Debounce Waveforms */}
@@ -1103,14 +1214,44 @@ export const ProjectManualView: React.FC<ProjectManualViewProps> = ({
 
         <TechnicalEquation
           index="Eq. 3.1"
-          labelEn="NE555P Astable Frequency & 74HC14N Debounce Constants (Live Synced)"
-          labelAr="معادلة تردد مذبذب NE555P وثوابت إزالة الارتداد"
-          equation={`f_clk = 1.44 / ((R2 + 2·(R3 + RV1)) · C3)   →   Live: ${liveFreq.toFixed(1)} Hz (T = ${livePeriodMs} ms · RV1 ≈ ${estRv1Kohm} kΩ)\n74HC14N @ 5.0V:  V_T+ ≈ 3.15 V  |  V_T- ≈ 1.60 V  |  τ_rel = (R4+R32)·C5 = 1.22 ms  |  τ_press = R32·C5 = 0.22 ms`}
+          labelEn="NE555P Astable Timing, Frequency & Duty Cycle (Live Synced)"
+          labelAr="معادلات تردد وزمن ونسبة تشغيل مذبذب NE555P"
+          equations={[
+            't_H = \\ln(2)\\,(R_2 + R_3 + R_{V1})\\,C_3, \\qquad t_L = \\ln(2)\\,(R_3 + R_{V1})\\,C_3',
+            'f_{\\text{clk}} = \\frac{1.44}{\\bigl(R_2 + 2(R_3 + R_{V1})\\bigr)\\,C_3}, \\qquad D = \\frac{R_2 + R_3 + R_{V1}}{R_2 + 2(R_3 + R_{V1})} \\times 100\\%',
+          ]}
+          liveEvalMath={`R_{V1} \\approx ${estRv1Kohm.toFixed(1)}\\text{ k}\\Omega \\;\\Rightarrow\\; t_H \\approx ${liveThMs.toFixed(1)}\\text{ ms},\\;\\; t_L \\approx ${liveTlMs.toFixed(1)}\\text{ ms},\\;\\; f_{\\text{clk}} = ${liveFreq.toFixed(1)}\\text{ Hz}\\;(T=${livePeriodMs}\\text{ ms}),\\;\\; D = ${liveDutyPct.toFixed(1)}\\%`}
           captionEn="With R2 = R3 = 3.3 kΩ, RV1 = 0–100 kΩ, and C3 = 15 µF, f_clk sweeps smoothly from 0.46 Hz to 9.7 Hz. C4 (10 nF) decouples Pin 5 CV against supply ripple."
           captionAr="بقيم R2=R3=3.3 kΩ وRV1=0–100 kΩ وC3=15 µF يمتد التردد من 0.46 Hz إلى 9.7 Hz، مع عزل الطرف 5 بالمكثف C4 (10 nF)."
           showEn={showEn}
           showAr={showAr}
           isPureAr={isPureAr}
+        />
+
+        <TechnicalEquation
+          index="Eq. 3.2"
+          labelEn="74HC14N Schmitt Hysteresis Deadband & Asymmetric Debounce Constants"
+          labelAr="فجوة الهسترة وثوابت إزالة الارتداد في 74HC14N"
+          equations={[
+            '\\Delta V_{\\text{hyst}} = V_{T+} - V_{T-} \\approx 3.15\\text{ V} - 1.60\\text{ V} = 1.55\\text{ V}',
+            '\\tau_{\\text{press}} = R_{32}C_5 = 2.2\\text{ k}\\Omega \\times 100\\text{ nF} = 0.22\\text{ ms}, \\qquad \\tau_{\\text{rel}} = (R_4 + R_{32})C_5 = 12.2\\text{ k}\\Omega \\times 100\\text{ nF} = 1.22\\text{ ms}',
+          ]}
+          captionEn="R32 limits peak capacitor discharge surge current through BTN_CLK contacts while asymmetric τ_rel / τ_press filters both press chatter and spring release bounce cleanly."
+          captionAr="تُحدّد R32 تيار تفريغ المكثف عبر ملامس الزر، بينما يرشّح التباين بين ثابت الضغطة والتحرير كل ارتدادات الفتح والغلق."
+          showEn={showEn}
+          showAr={showAr}
+          isPureAr={isPureAr}
+        />
+
+        {/* Fig. 3.2: Interactive Vector IEEE Schematic — Clock Mux, Debounce & Direction Gating */}
+        <LogicGateSchematicExplorer
+          diagram="clock_mux"
+          liveState={liveState}
+          compact={isDocked}
+          onSpotlightRefs={onSpotlightRefs}
+          isPureAr={isPureAr}
+          showEn={showEn}
+          showAr={showAr}
         />
       </section>
 
@@ -1127,17 +1268,54 @@ export const ProjectManualView: React.FC<ProjectManualViewProps> = ({
           }
         />
 
-        <div className="flex flex-col gap-4">
-          {showEn && (
-            <p dir="ltr" className="text-[15px] text-slate-700 dark:text-slate-300 print-muted leading-[1.72]">
-              Decade counters <span className="font-mono text-slate-900 dark:text-slate-100 print-ink">U4</span> (Units), <span className="font-mono text-slate-900 dark:text-slate-100 print-ink">U5</span> (Tens), and <span className="font-mono text-slate-900 dark:text-slate-100 print-ink">U6</span> (Hundreds) are dual-clock <span className="font-mono">74HC192N</span> BCD ICs. Inactive clock lines must remain <span className="font-mono">HIGH (+5V)</span>—enforced by NAND/OR clock-gating (<span className="font-mono">U8A–C</span>) from direction switch <span className="font-mono">SW3</span>—while active-low carry <span className="font-mono">Pin 12 (/TCU)</span> and borrow <span className="font-mono">Pin 13 (/TCD)</span> daisy-chain directly into the next stage&apos;s <span className="font-mono">Pin 5 (CPU)</span> and <span className="font-mono">Pin 4 (CPD)</span>.
-            </p>
-          )}
-          {showAr && (
-            <p dir="rtl" className="text-[15px] text-slate-700 dark:text-slate-300 print-muted font-arabic leading-[1.85]">
-              تستخدم مراحل الآحاد (<span dir="ltr" className="tech-ltr">U4</span>) والعشرات (<span dir="ltr" className="tech-ltr">U5</span>) والمئات (<span dir="ltr" className="tech-ltr">U6</span>) عدّادات <span dir="ltr" className="tech-ltr text-slate-900 dark:text-slate-100 print-ink">74HC192N</span> ثنائية الساعة. تُحافظ بوابات التوجيه (<span dir="ltr" className="tech-ltr">U8A–C</span>) المرتبطة بالمفتاح <span dir="ltr" className="tech-ltr">SW3</span> على إبقاء خط الساعة غير النشط مرتفعاً (<span dir="ltr" className="tech-ltr">+5V</span>)، بينما تتصل مخارج الحمل <span dir="ltr" className="tech-ltr">Pin 12 (/TCU)</span> والاستلاف <span dir="ltr" className="tech-ltr">Pin 13 (/TCD)</span> مباشرة بمداخل <span dir="ltr" className="tech-ltr">Pin 5 (CPU)</span> و<span dir="ltr" className="tech-ltr">Pin 4 (CPD)</span> للخانة التالية.
-            </p>
-          )}
+        <div className="flex flex-col gap-5">
+          {/* 4.1 Modulo-101 Cascade & Transient Boundary Choice */}
+          <div className="flex flex-col gap-2">
+            {showEn && (
+              <h3 dir="ltr" className="text-[13px] font-mono font-semibold text-slate-900 dark:text-slate-200 print-ink">
+                4.1 Modulo-101 Cascade &amp; Why Transient 101 / 999 Detection Replaces 100
+              </h3>
+            )}
+            {showAr && (
+              <h3 dir="rtl" className="text-xs font-semibold text-slate-800 dark:text-slate-300 print-ink font-arabic">
+                4.1 التسلسل العشري ولماذا نكشف القيمة اللحظية 101 و999 بدل 100
+              </h3>
+            )}
+            {showEn && (
+              <p dir="ltr" className="text-[15px] text-slate-700 dark:text-slate-300 print-muted leading-[1.72]">
+                Three cascaded <span className="font-mono">74HC192N</span> decades—<span className="font-mono text-slate-900 dark:text-slate-100 print-ink">U4</span> (Units), <span className="font-mono text-slate-900 dark:text-slate-100 print-ink">U5</span> (Tens), and <span className="font-mono text-slate-900 dark:text-slate-100 print-ink">U6</span> (Hundreds), chained via <span className="font-mono">Pin 12 (/TCU) → Pin 5 (CPU)</span> and <span className="font-mono">Pin 13 (/TCD) → Pin 4 (CPD)</span>—span <span className="font-mono">000–999</span> natively. Decoding <span className="font-mono">100</span> directly to reset would instantaneously clear the displays to <span className="font-mono">000</span> within nanoseconds of arriving at <span className="font-mono">100</span>, making the terminal count <span className="font-mono">100</span> invisible. Instead, the UP rollover gate monitors the first forbidden post-limit state <span className="font-mono">101</span> (<LatexMath math="H_{Q0}=1,\;U_{Q0}=1" />), allowing <span className="font-mono">100</span> to dwell stably for an entire clock period before the next beat triggers reset back to <span className="font-mono">000</span>. Symmetrically, counting DOWN past <span className="font-mono">000</span> synchronously borrows across all three decades into transient <span className="font-mono">999</span> (<LatexMath math="H_{Q3}=1" />), immediately triggering parallel load (<span className="font-mono">/PL_ALL</span>) of hardwired <span className="font-mono">100</span> (<span className="font-mono">U6.P0 = VCC</span>).
+              </p>
+            )}
+            {showAr && (
+              <p dir="rtl" className="text-[15px] text-slate-700 dark:text-slate-300 print-muted font-arabic leading-[1.85]">
+                تمتد شرائح <span dir="ltr" className="tech-ltr">U4</span> و<span dir="ltr" className="tech-ltr">U5</span> و<span dir="ltr" className="tech-ltr">U6 (74HC192N)</span> طبيعياً عبر <span dir="ltr" className="tech-ltr">000–999</span> عبر <span dir="ltr" className="tech-ltr">/TCU → CPU</span> و<span dir="ltr" className="tech-ltr">/TCD → CPD</span>. لو صُمّم التصفير عند الوصول إلى <span dir="ltr" className="tech-ltr">100</span> مباشرة لانمسحت القيمة <span dir="ltr" className="tech-ltr">100</span> خلال نانو ثوانٍ ولم يَرَها المستخدم أبداً؛ لذا نكشف الحالة اللحظية <span dir="ltr" className="tech-ltr">101</span> فقط فتبقى <span dir="ltr" className="tech-ltr">100</span> ظاهرة دورة ساعة كاملة. وفي العد التنازلي تحت <span dir="ltr" className="tech-ltr">000</span> تستلف الشرائح لحظياً إلى <span dir="ltr" className="tech-ltr">999</span> (<LatexMath math="H_{Q3}=1" />) لتفعيل التحميل المتوازي <span dir="ltr" className="tech-ltr">/PL_ALL</span> وإظهار <span dir="ltr" className="tech-ltr">100</span>.
+              </p>
+            )}
+          </div>
+
+          {/* 4.2 The 18 ns Self-Clearing Race Condition & U8D Mandatory Lockout */}
+          <div className="flex flex-col gap-2 pt-2 border-t border-slate-200/70 dark:border-slate-800/70">
+            {showEn && (
+              <h3 dir="ltr" className="text-[13px] font-mono font-semibold text-slate-900 dark:text-slate-200 print-ink">
+                4.2 The 18 ns Self-Clearing Race Hazard, Pulse Stretching &amp; U8D Interlock
+              </h3>
+            )}
+            {showAr && (
+              <h3 dir="rtl" className="text-xs font-semibold text-slate-800 dark:text-slate-300 print-ink font-arabic">
+                4.2 سباق التصفير الذاتي (18 ns) وتمديد النبضة (1.0 µs) وقفل البوابة U8D
+              </h3>
+            )}
+            {showEn && (
+              <p dir="ltr" className="text-[15px] text-slate-700 dark:text-slate-300 print-muted leading-[1.72]">
+                Direct asynchronous feedback creates a classic CMOS race hazard: as soon as <span className="font-mono">U4</span> clears <span className="font-mono">U_Q0</span> to <span className="font-mono">0</span> within <LatexMath math="t_{pd} \approx 18\text{ ns}" />, <span className="font-mono">OVER_100</span> collapses before slower stages <span className="font-mono">U5/U6</span> finish resetting, stranding partial counts such as <span className="font-mono">100</span>. Steering diodes <span className="font-mono text-slate-900 dark:text-slate-100 print-ink">D1/D2 (1N4148)</span> charge <span className="font-mono">C7/C8 (1 nF)</span> in under <LatexMath math="5\text{ ns}" /> and block reverse bleed when <span className="font-mono">OVER_100</span> disappears, letting <span className="font-mono">R30/R31 (1 kΩ)</span> stretch <span className="font-mono">MR_ALL</span> and <span className="font-mono">/PL_ALL</span> via <span className="font-mono">U2C–E</span> for a deterministic <LatexMath math="\tau_{\text{stretch}} = 1.0\;\mu\text{s}" /> (<LatexMath math="> 50\times t_{pd}" />). Finally, <span className="font-mono text-slate-900 dark:text-slate-100 print-ink">U8D (/H_Q3)</span> is mandatory: during transient <span className="font-mono">999</span> (<LatexMath math="1001_2" /> in both <span className="font-mono">U6</span> and <span className="font-mono">U4</span>), both <LatexMath math="H_{Q0}=1" /> and <LatexMath math="U_{Q0}=1" /> are true—without <LatexMath math="\overline{H_{Q3}} = 0" /> starving <span className="font-mono">U7C</span>, <span className="font-mono">999</span> would falsely assert <span className="font-mono">MR_ALL</span> (which overrides <span className="font-mono">/PL</span>) and crash the counter to <span className="font-mono">000</span> instead of <span className="font-mono">100</span>.
+              </p>
+            )}
+            {showAr && (
+              <p dir="rtl" className="text-[15px] text-slate-700 dark:text-slate-300 print-muted font-arabic leading-[1.85]">
+                الربط المباشر لإشارة الكشف يولّد سباقاً زمنياً خطيراً: بمجرد تصفير <span dir="ltr" className="tech-ltr">U4</span> يسقط بت <span dir="ltr" className="tech-ltr">U_Q0</span> خلال <LatexMath math="t_{pd} \approx 18\text{ ns}" /> فتختفي إشارة <span dir="ltr" className="tech-ltr">OVER_100</span> قبل اكتمال تصفير <span dir="ltr" className="tech-ltr">U6</span>. لذلك يشحن الدايود السريع <span dir="ltr" className="tech-ltr">D1/D2 (1N4148)</span> المكثف <span dir="ltr" className="tech-ltr">C7/C8</span> ويُمدّد النبضة عبر <span dir="ltr" className="tech-ltr">R30/R31</span> إلى <LatexMath math="1.0\;\mu\text{s}" /> لتصفير أو تحميل الشرائح الثلاث بثبات. أما بوابة <span dir="ltr" className="tech-ltr text-slate-900 dark:text-slate-100 print-ink">U8D (/H_Q3)</span> فهي حتمية لأن القيمة <span dir="ltr" className="tech-ltr">999</span> (<LatexMath math="1001_2" />) تحوي <LatexMath math="H_{Q0}=1" /> و<LatexMath math="U_{Q0}=1" /> معاً؛ وبدون حجبها عبر <LatexMath math="\overline{H_{Q3}}=0" /> سيتغلب <span dir="ltr" className="tech-ltr">MR_ALL</span> على <span dir="ltr" className="tech-ltr">/PL_ALL</span> ويصفّر العداد إلى <span dir="ltr" className="tech-ltr">000</span> بالخطأ بدل <span dir="ltr" className="tech-ltr">100</span>.
+              </p>
+            )}
+          </div>
         </div>
 
         {/* Fig. 4.1: Crisp DIP Package Pinouts */}
@@ -1147,12 +1325,25 @@ export const ProjectManualView: React.FC<ProjectManualViewProps> = ({
           index="Eq. 4.1"
           labelEn="Race-Free Limit Interlock & 1.0 µs Diode-RC Pulse Stretcher"
           labelAr="معادلات قفل الحدود ومُطيل النبضة 1.0 ميكروثانية"
-          equation="OVER_100 = H_Q0 · /H_Q3 · U_Q0   |   UNDER_000 = H_Q3   |   τ_stretch = R30·C7 = R31·C8 = 1 kΩ × 1 nF = 1.0 µs"
+          equations={[
+            '\\text{OVER}_{100} = H_{Q0} \\cdot \\overline{H_{Q3}} \\cdot U_{Q0}, \\qquad \\text{UNDER}_{000} = H_{Q3}, \\qquad \\tau_{\\text{stretch}} = R_{30}C_7 = R_{31}C_8 = 1\\text{ k}\\Omega \\times 1\\text{ nF} = 1.0\\;\\mu\\text{s}',
+          ]}
           captionEn="Timing rationale: Asynchronous reset on U4 cuts off OVER_100 within ~18 ns (1× 74HC192 t_pd), risking partial reset of slower U5/U6. Charging C7 (or C8) via fast 1N4148 diode D1 (or D2) holds MR_ALL (or /PL_ALL) active for a deterministic 1.0 µs across all three ICs. U8D (/H_Q3) locks out OVER_100 during transient 999 (where H_Q0=1 and U_Q0=1)."
           captionAr="سبب التصميم الزمني: تصفير U4 يزيل شرط OVER_100 خلال ~18 ns فقط، وهو زمن أسرع من استقرار U5/U6 أحياناً. لذا يشحن الدايود D1/D2 المكثف C7/C8 ليُمدّد النبضة إلى 1.0 µs عبر U2C–E لضمان تصفير أو تحميل الخانات الثلاث معاً."
           showEn={showEn}
           showAr={showAr}
           isPureAr={isPureAr}
+        />
+
+        {/* Fig. 4.2: Interactive Vector IEEE Schematic — 0-100 Boundary Interlock & 1.0 µs Pulse Stretchers */}
+        <LogicGateSchematicExplorer
+          diagram="interlock"
+          liveState={liveState}
+          compact={isDocked}
+          onSpotlightRefs={onSpotlightRefs}
+          isPureAr={isPureAr}
+          showEn={showEn}
+          showAr={showAr}
         />
 
         {/* Table 4.1 — 74HC192N Operating Mode Control Truth Table */}
@@ -1290,13 +1481,23 @@ export const ProjectManualView: React.FC<ProjectManualViewProps> = ({
 
         <div className="flex flex-col gap-4">
           {showEn && (
+            <h3 dir="ltr" className="text-[13px] font-mono font-semibold text-slate-900 dark:text-slate-200 print-ink">
+              5.1 Static Parallel Drive vs. Time-Division Multiplexing
+            </h3>
+          )}
+          {showAr && (
+            <h3 dir="rtl" className="text-xs font-semibold text-slate-800 dark:text-slate-300 print-ink font-arabic">
+              5.1 القيادة الثابتة المستقلة مقابل المسح الزمني (Multiplexing)
+            </h3>
+          )}
+          {showEn && (
             <p dir="ltr" className="text-[15px] text-slate-700 dark:text-slate-300 print-muted leading-[1.72]">
-              Each 4-bit BCD output (<span className="font-mono">Q0–Q3</span>) feeds a dedicated <span className="font-mono text-slate-900 dark:text-slate-100 print-ink">74HC4511N</span> latch/driver (<span className="font-mono">U10–U12</span>) configured in transparent mode (<span className="font-mono">Pin 3 /LT = 5V</span>, <span className="font-mono">Pin 4 /BI = 5V</span>, <span className="font-mono">Pin 5 LE = GND</span>). Twenty-one independent <span className="font-mono">330 Ω</span> resistors (<span className="font-mono">R9–R29</span>) drive static common-cathode <span className="font-mono">5161AS</span> LED displays with constant current per segment and zero multiplexing flicker.
+              Each 4-bit BCD bus (<span className="font-mono">Q0–Q3</span>) feeds an independent <span className="font-mono text-slate-900 dark:text-slate-100 print-ink">74HC4511N</span> decoder/driver (<span className="font-mono">U10–U12</span>) locked in transparent mode (<LatexMath math="\overline{LT} = \overline{BI} = 5.0\text{ V},\;\; LE = 0\text{ V}" />), driving twenty-one dedicated <LatexMath math="330\;\Omega" /> current-limiting resistors (<span className="font-mono">R9–R29</span>) into static common-cathode <span className="font-mono">5161AS</span> LEDs. Unlike time-division multiplexing—which saves two ICs only by requiring a kHz scan oscillator, transistor digit drivers, <LatexMath math="3\times" /> pulsed segment currents, and camera shutter banding—static parallel drive delivers continuous <LatexMath math="100\%" /> DC illumination with zero flicker, quiet rail edges (<LatexMath math="di/dt \approx 0" /> between beats), and effortless multimeter fault probing on every individual pin.
             </p>
           )}
           {showAr && (
             <p dir="rtl" className="text-[15px] text-slate-700 dark:text-slate-300 print-muted font-arabic leading-[1.85]">
-              يُغذّي كل مخرج BCD (<span dir="ltr" className="tech-ltr">Q0–Q3</span>) مفكك شيفرة مستقلاً <span dir="ltr" className="tech-ltr text-slate-900 dark:text-slate-100 print-ink">74HC4511N (U10–U12)</span> في الوضع الشفاف (<span dir="ltr" className="tech-ltr">Pin 3 /LT = 5V · Pin 4 /BI = 5V · Pin 5 LE = GND</span>). وتضمن 21 مقاومة مستقلة (<span dir="ltr" className="tech-ltr">330 Ω</span> في <span dir="ltr" className="tech-ltr">R9–R29</span>) إضاءة متجانسة وثابتة للشاشات الثلاث دون أي تقطيع.
+              يُغذّي كل مخرج BCD (<span dir="ltr" className="tech-ltr">Q0–Q3</span>) مفكك شيفرة مستقلاً <span dir="ltr" className="tech-ltr text-slate-900 dark:text-slate-100 print-ink">74HC4511N (U10–U12)</span> في الوضع الشفاف (<LatexMath math="\overline{LT}=\overline{BI}=5.0\text{ V},\;LE=0\text{ V}" />) ليقود 21 مقاومة مستقلة بقيمة <LatexMath math="330\;\Omega" /> (<span dir="ltr" className="tech-ltr">R9–R29</span>) نحو شاشات <span dir="ltr" className="tech-ltr">5161AS</span>. وقد اختيرت هذه القيادة الثابتة بدلاً من المسح الزمني (<span dir="ltr" className="tech-ltr">Multiplexing</span>) لأنها تُلغي الوميض تماماً في التصوير، وتُبقي سحب التيار مستمراً هادئاً بلا نبضات عالية التردد، وتسمح بفحص كل مقطع على حدة مباشرة بالأفوميتر.
             </p>
           )}
         </div>
@@ -1305,7 +1506,10 @@ export const ProjectManualView: React.FC<ProjectManualViewProps> = ({
           index="Eq. 5.1"
           labelEn="Segment Drive Current & Total Board Dissipation (5161AS CC)"
           labelAr="حساب تيار المقطع الفردي والقدرة الكلية للشاشات"
-          equation="I_seg = (V_OH - V_f) / R_seg ≈ (4.90 V - 2.00 V) / 330 Ω ≈ 8.79 mA   |   I_max(888) = 21 × 8.79 mA ≈ 185 mA"
+          equations={[
+            'I_{\\text{seg}} = \\frac{V_{OH} - V_f}{R_{\\text{seg}}} = \\frac{4.90\\text{ V} - 2.00\\text{ V}}{330\\;\\Omega} \\approx 8.79\\text{ mA}, \\qquad I_{\\max}(888) = 21 \\times 8.79\\text{ mA} \\approx 185\\text{ mA}',
+          ]}
+          liveEvalMath={`N_{\\text{lit}}(${String(explorerVal).padStart(3, '0')}) = ${litH} + ${litT} + ${litU} = ${totalLitSegs}\\text{ segs} \\;\\Rightarrow\\; I_{\\text{disp}} \\approx ${liveDispCurrentMa.toFixed(1)}\\text{ mA},\\;\\; P_{\\text{LED}} \\approx ${liveLedPowerMw.toFixed(0)}\\text{ mW}`}
           captionEn="Static per-segment resistors keep 74HC4511N output sourcing well within ±25 mA/pin and ±50 mA package VCC limits while keeping total board draw under half of the 500 mA F1 polyfuse rating."
           captionAr="تحافظ مقاومات 330 Ω على تيار الخرج في حدود آمنة أقل من ±25 mA للطرف، كما يبقى السحب الكلي (~185 mA) أقل من نصف سعة الفيوز F1."
           showEn={showEn}
