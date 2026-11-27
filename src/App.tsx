@@ -1,5 +1,5 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Download, Moon, Play, Sun } from 'lucide-react';
+import { Download, Moon, Sun } from 'lucide-react';
 import {
   CircuitState,
   createInitialScopeHistory,
@@ -17,7 +17,7 @@ import {
   writeStoredTheme,
 } from './utils/theme';
 
-const INTRO_SESSION_KEY = 'bcd_intro_3d_seen_v1';
+const INTRO_SEEN_KEY = 'bcd_intro_3d_seen_v1';
 
 const IntroSequence3D = lazy(() =>
   import('./components/IntroSequence3D').then((m) => ({ default: m.IntroSequence3D }))
@@ -43,12 +43,11 @@ type WorkspaceTab = 'simulator' | 'manual' | 'probe' | 'docs' | 'kicad';
 export default function App() {
   const [showIntro, setShowIntro] = useState<boolean>(() => {
     try {
-      return window.sessionStorage.getItem(INTRO_SESSION_KEY) !== '1';
+      return window.localStorage.getItem(INTRO_SEEN_KEY) !== '1';
     } catch {
       return true;
     }
   });
-  const [introRunKey, setIntroRunKey] = useState<number>(0);
   const [activeTab, setActiveTab] = useState<WorkspaceTab>('simulator');
   const [docsSubTab, setDocsSubTab] = useState<'bom' | 'netlist'>('bom');
   const [showTraces, setShowTraces] = useState<boolean>(false);
@@ -60,18 +59,22 @@ export default function App() {
   const [locale, setLocale] = useState<UiLocale>(() => readStoredLocale());
   const [theme, setTheme] = useState<ThemeMode>(() => readInitialTheme());
 
+  useEffect(() => {
+    if (!showIntro) return;
+    try {
+      window.localStorage.setItem(INTRO_SEEN_KEY, '1');
+    } catch {
+      // Ignore storage restrictions
+    }
+  }, [showIntro]);
+
   const handleIntroComplete = useCallback(() => {
     try {
-      window.sessionStorage.setItem(INTRO_SESSION_KEY, '1');
+      window.localStorage.setItem(INTRO_SEEN_KEY, '1');
     } catch {
       // Ignore storage restrictions
     }
     setShowIntro(false);
-  }, []);
-
-  const handleReplayIntro = useCallback(() => {
-    setIntroRunKey((k) => k + 1);
-    setShowIntro(true);
   }, []);
 
   const handleSetLocale = useCallback((next: UiLocale) => {
@@ -523,10 +526,7 @@ export default function App() {
             </div>
           }
         >
-          <IntroSequence3D
-            key={introRunKey}
-            onComplete={handleIntroComplete}
-          />
+          <IntroSequence3D onComplete={handleIntroComplete} />
         </Suspense>
       )}
 
@@ -575,20 +575,8 @@ export default function App() {
           })}
         </nav>
 
-        {/* Zone 3: Replay 3D Intro + Theme Switcher + Language Switch + Primary Action */}
+        {/* Zone 3: Theme Switcher + Language Switch + Primary Action */}
         <div className="flex items-center gap-3 shrink-0">
-          <button
-            type="button"
-            onClick={handleReplayIntro}
-            title={isAr ? 'إعادة تشغيل العرض ثلاثي الأبعاد' : 'Replay 3D Hardware Launch Intro'}
-            className="type-control hidden md:inline-flex items-center gap-1.5 text-slate-600 dark:text-slate-400 hover:text-amber-700 dark:hover:text-amber-300 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <Play className="w-3 h-3 shrink-0" />
-            <span>{isAr ? 'إعادة العرض 3D' : 'Replay 3D Intro'}</span>
-          </button>
-
-          <span className="hairline-sep h-4 hidden md:inline-block" aria-hidden="true" />
-
           {/* Sun / Moon Theme Switcher */}
           <button
             type="button"
