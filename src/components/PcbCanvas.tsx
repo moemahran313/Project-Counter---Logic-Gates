@@ -1,5 +1,20 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Maximize2, Minimize2, Minus, Plus, Ruler, Scan } from 'lucide-react';
 import { CircuitState, DerivedSignals, SignalState } from '../engine/circuitEngine';
+import {
+  BOARD_H_MM,
+  BOARD_W_MM,
+  MOUNTING_HOLES,
+  PlacedComponent,
+  buildPlacedComponents,
+  getLocalCourtyard,
+  getLocalPads,
+  routePcbGeometry,
+} from '../utils/pcbBoardData';
+import { useAcademyBrand } from './AcademyLogo';
+import type { UiLocale } from '../utils/i18n';
+
+export type StageBackdrop = 'slate' | 'esd' | 'obsidian' | 'blueprint';
 
 export interface ProbeInfo {
   net: string;
@@ -11,6 +26,12 @@ interface PcbCanvasProps {
   state: CircuitState;
   signals: DerivedSignals;
   showTraces: boolean;
+  showLabels?: boolean;
+  onToggleLabels?: () => void;
+  locale?: UiLocale;
+  spotlightRefs?: string[];
+  spotlightLabel?: string | null;
+  onClearSpotlight?: () => void;
   onTogglePower: () => void;
   onToggleMode: () => void;
   onToggleDir: () => void;
@@ -21,471 +42,635 @@ interface PcbCanvasProps {
   onChangeFreq: (hz: number) => void;
 }
 
-interface TraceDef {
-  id: string;
-  d: string;
-  signal: SignalState;
-  net: string;
-  detail: string;
-  width?: number;
-}
+const SEG_INDEX_MAP: Record<string, number> = {
+  A: 0,
+  B: 1,
+  C: 2,
+  D: 3,
+  E: 4,
+  F: 5,
+  G: 6,
+};
 
-function getTraceStroke(signal: SignalState, showTraces: boolean): string {
-  if (!showTraces) {
-    // Realistic matte copper-under-soldermask / ENIG trace tone
-    return '#1E6B45';
-  }
-  switch (signal) {
-    case 'HIGH':
-      return '#EF4444'; // 5V HIGH = Red
-    case 'LOW':
-      return '#3B82F6'; // 0V LOW = Blue
-    case 'CLK':
-      return '#FACC15'; // Clock = Pulsing Yellow
-    case 'OFF':
+function getResistorBands(value: string): [string, string, string, string] {
+  switch (value) {
+    case '330R':
+      return ['#EA580C', '#EA580C', '#7C2D12', '#CA8A04']; // Orange-Orange-Brown-Gold
+    case '1k':
+      return ['#7C2D12', '#111827', '#DC2626', '#CA8A04']; // Brown-Black-Red-Gold
+    case '2.2k':
+      return ['#DC2626', '#DC2626', '#DC2626', '#CA8A04']; // Red-Red-Red-Gold
+    case '3.3k':
+      return ['#EA580C', '#EA580C', '#DC2626', '#CA8A04']; // Orange-Orange-Red-Gold
+    case '10k':
     default:
-      return '#334155'; // Unpowered
+      return ['#7C2D12', '#111827', '#EA580C', '#CA8A04']; // Brown-Black-Orange-Gold
   }
 }
 
-/** Realistic top-down DIP IC package (horizontal orientation, pin 1 bottom-left) */
-const DipIc: React.FC<{
-  x: number;
-  y: number;
-  pins: 8 | 14 | 16;
-  designator: string;
-  partNumber: string;
-  subtitle?: string;
-  powered: boolean;
-  onHover: (info: ProbeInfo | null) => void;
-  probeDetail: string;
-}> = ({ x, y, pins, designator, partNumber, subtitle, powered, onHover, probeDetail }) => {
-  const perSide = pins / 2;
-  const pitch = 15;
-  const bodyW = perSide * pitch + 14;
-  const bodyH = 44;
+function getNetSignal(netName: string, state: CircuitState, signals: DerivedSignals): SignalState {
+  if (netName === '+5V_IN' || netName === '+5V_FUSED') return 'HIGH';
+  if (!state.powerOn) return 'OFF';
 
-  const pinIndices = Array.from({ length: perSide }, (_, i) => i);
+  switch (netName) {
+    case 'VCC':
+      return signals.vcc;
+    case 'GND':
+      return 'LOW';
+    case 'LED1_A':
+      return signals.ledPwr ? 'HIGH' : 'LOW';
+    case 'LED2_A':
+    case 'MODE_SEL':
+      return signals.modeSel;
+    case 'LED3_A':
+    case 'CLK_MAIN':
+      return signals.clkMain;
+    case 'LED4_A':
+    case 'DIR_SEL':
+      return signals.dirSel;
+    case '/DIR_SEL':
+      return signals.dirSelInv;
+    case 'CLK_AUTO':
+    case 'TIM_CAP':
+    case 'TIM_DISCH':
+    case 'TIM_POT':
+    case 'TIM_CONT':
+      return signals.clkAuto;
+    case 'CLK_MANUAL':
+      return signals.clkManual;
+    case 'BTN_CLK_RAW':
+    case 'BTN_CLK_FILT':
+      return state.btnClkPressed ? 'LOW' : 'HIGH';
+    case 'BTN_RST_RAW':
+    case 'BTN_RST_FILT':
+      return state.btnRstPressed ? 'LOW' : 'HIGH';
+    case 'RST_PULSE':
+      return signals.rstPulse;
+    case 'CLK_UP_RAW':
+      return signals.clkMain === 'CLK' && state.dirUp ? 'CLK' : 'LOW';
+    case 'CLK_DN_RAW':
+      return signals.clkMain === 'CLK' && !state.dirUp ? 'CLK' : 'LOW';
+    case 'CPU_IN':
+      return signals.cpuIn;
+    case 'CPD_IN':
+      return signals.cpdIn;
+    case 'U4_TCU':
+      return signals.u4Tcu;
+    case 'U4_TCD':
+      return signals.u4Tcd;
+    case 'U5_TCU':
+      return signals.u5Tcu;
+    case 'U5_TCD':
+      return signals.u5Tcd;
+    case '/H_Q3':
+      return !signals.hBits[3] ? 'HIGH' : 'LOW';
+    case 'H_IS_1':
+      return signals.hBits[0] && !signals.hBits[3] ? 'HIGH' : 'LOW';
+    case 'OVER_100':
+    case 'STR_MR_RC':
+    case 'MR_AUTO':
+      return signals.over100;
+    case '/MR_AUTO':
+      return signals.mrAuto === 'HIGH' ? 'LOW' : 'HIGH';
+    case 'MR_ALL':
+      return signals.mrAll;
+    case 'STR_PL_RC':
+      return signals.under0;
+    case '/PL_ALL':
+      return signals.plAll;
+    default:
+      break;
+  }
 
-  return (
-    <g
-      transform={`translate(${x}, ${y})`}
-      className="cursor-crosshair"
-      onMouseEnter={() =>
-        onHover({
-          net: `${designator} (${partNumber})`,
-          signal: powered ? 'HIGH' : 'OFF',
-          detail: probeDetail,
-        })
-      }
-      onMouseLeave={() => onHover(null)}
-    >
-      {/* Silkscreen courtyard */}
-      <rect
-        x={-4}
-        y={-12}
-        width={bodyW + 8}
-        height={bodyH + 24}
-        rx={2}
-        fill="none"
-        stroke="rgba(241,245,249,0.22)"
-        strokeWidth={0.8}
-        strokeDasharray="3 2"
-      />
-      {/* Top & bottom gold pads + tinned IC legs */}
-      {pinIndices.map((idx) => {
-        const px = 14 + idx * pitch;
-        return (
-          <g key={idx}>
-            {/* Top pin pad (pins N down to N/2+1) */}
-            <circle cx={px} cy={-6} r={4.2} fill="#C9A227" stroke="#8C6D14" strokeWidth={0.8} />
-            <rect x={px - 2.3} y={-8} width={4.6} height={8} rx={1} fill="#CBD5E1" />
-            {/* Bottom pin pad (pins 1 to N/2) */}
-            <circle cx={px} cy={bodyH + 6} r={4.2} fill="#C9A227" stroke="#8C6D14" strokeWidth={0.8} />
-            <rect x={px - 2.3} y={bodyH} width={4.6} height={8} rx={1} fill="#CBD5E1" />
-          </g>
-        );
-      })}
-      {/* IC epoxy package shadow */}
-      <rect x={2} y={2} width={bodyW} height={bodyH} rx={3} fill="rgba(0,0,0,0.45)" />
-      {/* IC matte charcoal body */}
-      <rect x={0} y={0} width={bodyW} height={bodyH} rx={3} fill="#181C22" stroke="#333B47" strokeWidth={1.1} />
-      {/* Top chamfer highlight */}
-      <line x1={3} y1={2} x2={bodyW - 3} y2={2} stroke="rgba(255,255,255,0.09)" strokeWidth={1} />
-      {/* Pin-1 left semi-circle notch */}
-      <path d={`M 0 ${bodyH / 2 - 6} A 6 6 0 0 1 0 ${bodyH / 2 + 6} Z`} fill="#0D1015" stroke="#333B47" strokeWidth={0.8} />
-      {/* Pin-1 circular dimple */}
-      <circle cx={11} cy={bodyH - 9} r={2.3} fill="#334155" />
-      {/* Laser-etched part marking */}
-      <text
-        x={bodyW / 2 + 3}
-        y={subtitle ? 19 : 25}
-        textAnchor="middle"
-        fill="#E2E8F0"
-        fontSize={10.5}
-        fontFamily="IBM Plex Mono, monospace"
-        fontWeight={600}
-      >
-        {partNumber}
-      </text>
-      {subtitle && (
-        <text
-          x={bodyW / 2 + 3}
-          y={33}
-          textAnchor="middle"
-          fill="#94A3B8"
-          fontSize={8}
-          fontFamily="IBM Plex Mono, monospace"
-        >
-          {subtitle}
-        </text>
-      )}
-      {/* Silkscreen designator */}
-      <text
-        x={-2}
-        y={-15}
-        fill="#F8FAFC"
-        fontSize={9.5}
-        fontFamily="IBM Plex Mono, monospace"
-        fontWeight={600}
-      >
-        {designator}
-      </text>
-    </g>
-  );
-};
+  // BCD bits: H_Q0..3, T_Q0..3, U_Q0..3
+  if (netName.length === 4 && netName[1] === '_' && netName[2] === 'Q') {
+    const bitIdx = parseInt(netName[3], 10);
+    if (bitIdx >= 0 && bitIdx <= 3) {
+      if (netName[0] === 'H') return signals.hBits[bitIdx] ? 'HIGH' : 'LOW';
+      if (netName[0] === 'T') return signals.tBits[bitIdx] ? 'HIGH' : 'LOW';
+      if (netName[0] === 'U') return signals.uBits[bitIdx] ? 'HIGH' : 'LOW';
+    }
+  }
 
-/** Realistic axial 1/4W resistor with authentic color-code bands */
-const AxialResistor: React.FC<{
-  x: number;
-  y: number;
-  vertical?: boolean;
-  label?: string;
-  bands: [string, string, string, string];
-  length?: number;
-}> = ({ x, y, vertical = false, label, bands, length = 34 }) => {
-  const bodyLen = 20;
-  const startBody = (length - bodyLen) / 2;
-  return (
-    <g transform={`translate(${x}, ${y}) ${vertical ? 'rotate(90)' : ''}`}>
-      {/* Gold pads */}
-      <circle cx={0} cy={0} r={2.8} fill="#C9A227" />
-      <circle cx={length} cy={0} r={2.8} fill="#C9A227" />
-      {/* Tinned wire leads */}
-      <line x1={0} y1={0} x2={length} y2={0} stroke="#CBD5E1" strokeWidth={1.6} />
-      {/* Resistor body (1% metal film blue/tan) */}
-      <rect
-        x={startBody}
-        y={-3.6}
-        width={bodyLen}
-        height={7.2}
-        rx={2.5}
-        fill="#C8A97E"
-        stroke="#785E3B"
-        strokeWidth={0.7}
-      />
-      {/* Color bands */}
-      <rect x={startBody + 3} y={-3.5} width={2.2} height={7} fill={bands[0]} />
-      <rect x={startBody + 7} y={-3.5} width={2.2} height={7} fill={bands[1]} />
-      <rect x={startBody + 11} y={-3.5} width={2.2} height={7} fill={bands[2]} />
-      <rect x={startBody + 15.5} y={-3.5} width={1.8} height={7} fill={bands[3]} />
-      {label && !vertical && (
-        <text
-          x={length / 2}
-          y={-6.5}
-          textAnchor="middle"
-          fill="#E2E8F0"
-          fontSize={7.8}
-          fontFamily="IBM Plex Mono, monospace"
-        >
-          {label}
-        </text>
-      )}
-    </g>
-  );
-};
+  // 7-Segment drive & anode nets: DS1_A..G, DS1_DRV_A..G, DS2_..., DS3_...
+  if (netName.startsWith('DS')) {
+    const digit = netName[2];
+    const segLetter = netName[netName.length - 1];
+    const segIdx = SEG_INDEX_MAP[segLetter];
+    if (segIdx !== undefined) {
+      if (digit === '1') return signals.hSegs[segIdx] ? 'HIGH' : 'LOW';
+      if (digit === '2') return signals.tSegs[segIdx] ? 'HIGH' : 'LOW';
+      if (digit === '3') return signals.uSegs[segIdx] ? 'HIGH' : 'LOW';
+    }
+  }
 
-/** 7-Segment LED Module (5161AS Common Cathode) */
-const SevenSegmentModule: React.FC<{
-  x: number;
-  y: number;
-  designator: string;
-  digitLabel: string;
+  return 'LOW';
+}
+
+function getNetDetail(netName: string, state: CircuitState): string {
+  switch (netName) {
+    case '+5V_IN':
+      return 'J1 DC barrel jack input (+5V unregulated entry before F1 polyfuse)';
+    case '+5V_FUSED':
+      return '500mA PPTC protected 5V rail entering SW1 main power switch';
+    case 'VCC':
+      return 'Main +5V DC CMOS power distribution bus feeding U1–U12 & pull-ups';
+    case 'GND':
+      return 'Continuous B.Cu copper ground plane & M3 mounting holes';
+    case 'CLK_AUTO':
+      return `U1 NE555P Pin 3 astable clock output (${state.freqHz.toFixed(1)} Hz) → U3:3`;
+    case 'CLK_MANUAL':
+      return 'U2A 74HC14N debounced manual step pulse → U3:2 (74HC157 1A)';
+    case 'MODE_SEL':
+      return 'SW2 Auto/Manual selector → U3:1 (74HC157 S) & R6/LED2 (Yellow)';
+    case 'CLK_MAIN':
+      return 'U3:4 selected system clock → LED3 (Blue) & U7A/U7B direction gates';
+    case 'DIR_SEL':
+      return 'SW3 Up/Down selector → LED4 (Red), U8A inverter & U7A UP gate';
+    case '/DIR_SEL':
+      return 'U8A inverted direction select → U7B DOWN clock enable gate';
+    case 'CPU_IN':
+      return 'U8B idle-HIGH Count-Up clock → U4:5 (Units 74HC192 CPU)';
+    case 'CPD_IN':
+      return 'U8C idle-HIGH Count-Down clock → U4:4 (Units 74HC192 CPD)';
+    case 'U4_TCU':
+      return 'Units terminal carry (U4:12) → Tens Count-Up clock (U5:5)';
+    case 'U4_TCD':
+      return 'Units terminal borrow (U4:13) → Tens Count-Down clock (U5:4)';
+    case 'U5_TCU':
+      return 'Tens terminal carry (U5:12) → Hundreds Count-Up clock (U6:5)';
+    case 'U5_TCD':
+      return 'Tens terminal borrow (U5:13) → Hundreds Count-Down clock (U6:4)';
+    case 'OVER_100':
+      return 'U7D (H0·/H3·U0) detects transient 101 → D1/R30/C7 1µs MR stretcher';
+    case 'MR_ALL':
+      return 'U9A (MR_AUTO OR RST_PULSE) → U4, U5, U6 Pin 14 active-HIGH Master Reset';
+    case '/PL_ALL':
+      return 'U2E stretched active-LOW Parallel Load → U4, U5, U6 Pin 11 (loads 100)';
+    case 'RST_PULSE':
+      return 'U2B debounced BTN_RST / Power-On Reset pulse → U9A Pin 2';
+    default:
+      if (netName.startsWith('DS')) return `7-segment display anode bus (${netName})`;
+      if (netName.includes('_Q')) return `4-bit BCD counter output bus (${netName})`;
+      return `Routed 2-layer copper net (${netName})`;
+  }
+}
+
+function getComponentDetail(comp: PlacedComponent, state: CircuitState, signals: DerivedSignals): ProbeInfo {
+  const poweredSig: SignalState = state.powerOn ? 'HIGH' : 'OFF';
+  switch (comp.ref) {
+    case 'J1':
+      return { net: 'J1 (PJ-002A 5V DC Jack)', signal: 'HIGH', detail: 'Center-positive 5.5×2.1mm 5V DC power input' };
+    case 'F1':
+      return { net: 'F1 (500mA PPTC Polyfuse)', signal: 'HIGH', detail: 'Resettable overcurrent protection in series with +5V input' };
+    case 'SW1':
+      return { net: 'SW1 (Main Power Switch)', signal: poweredSig, detail: `Click on PCB to toggle 5V rail · Currently ${state.powerOn ? 'ON (5.0V)' : 'OFF (0V)'}` };
+    case 'SW2':
+      return { net: 'SW2 (Clock Mode Switch)', signal: signals.modeSel, detail: `Click on PCB to toggle · Currently ${state.modeAuto ? 'AUTO (NE555)' : 'MANUAL (BTN_CLK)'}` };
+    case 'SW3':
+      return { net: 'SW3 (Direction Switch)', signal: signals.dirSel, detail: `Click on PCB to toggle · Currently ${state.dirUp ? 'UP (000→100)' : 'DOWN (100→000)'}` };
+    case 'RV1':
+      return { net: `RV1 (100kΩ Speed Trimmer · ${signals.rv1Kohm.toFixed(1)} kΩ)`, signal: signals.clkAuto, detail: `Click on PCB to step NE555 preset · Currently ${state.freqHz.toFixed(1)} Hz` };
+    case 'BTN_CLK':
+      return { net: 'BTN_CLK (Manual Step Push Button)', signal: signals.clkManual, detail: 'Press on PCB to inject single debounced clock pulse (in Manual mode)' };
+    case 'BTN_RST':
+      return { net: 'BTN_RST (Master Reset Push Button)', signal: signals.rstPulse, detail: 'Press on PCB to force U4, U5, U6 asynchronously to 000' };
+    case 'U1':
+      return { net: 'U1 (NE555P Astable Timer)', signal: signals.clkAuto, detail: `Generating ${state.freqHz.toFixed(1)} Hz square wave on Pin 3 (CLK_AUTO)` };
+    case 'U2':
+      return { net: 'U2 (74HC14N Hex Schmitt Trigger)', signal: poweredSig, detail: 'U2A/B debounce buttons + POR; U2C–E stretch MR & /PL pulses to 1µs' };
+    case 'U3':
+      return { net: 'U3 (74HC157N Quad 2:1 Mux)', signal: signals.clkMain, detail: `Routes ${state.modeAuto ? 'NE555 CLK_AUTO' : 'BTN_CLK MANUAL'} to CLK_MAIN (Pin 4)` };
+    case 'U4':
+      return { net: `U4 (74HC192N Units Counter = ${state.units})`, signal: poweredSig, detail: `BCD=${signals.uBits.map((b) => (b ? '1' : '0')).reverse().join('')} · Preset D=0000` };
+    case 'U5':
+      return { net: `U5 (74HC192N Tens Counter = ${state.tens})`, signal: poweredSig, detail: `BCD=${signals.tBits.map((b) => (b ? '1' : '0')).reverse().join('')} · Preset D=0000` };
+    case 'U6':
+      return { net: `U6 (74HC192N Hundreds Counter = ${state.hundreds})`, signal: poweredSig, detail: `BCD=${signals.hBits.map((b) => (b ? '1' : '0')).reverse().join('')} · Preset D0=VCC (loads 1)` };
+    case 'U7':
+      return { net: 'U7 (74HC08N Quad AND Gate)', signal: poweredSig, detail: 'U7A/B direction clock gating · U7C/D strict 101 OVER_100 detector' };
+    case 'U8':
+      return { net: 'U8 (74HC04N Hex Inverter)', signal: poweredSig, detail: 'U8A /DIR · U8B/C idle-HIGH CPU/CPD · U8D /H_Q3 999 interlock' };
+    case 'U9':
+      return { net: 'U9 (74HC32N Quad OR Gate)', signal: signals.mrAll, detail: 'U9A combines MR_AUTO OR RST_PULSE → MR_ALL reset bus' };
+    case 'U10':
+      return { net: `U10 (74HC4511N Units Driver · Digit ${state.units})`, signal: poweredSig, detail: 'BCD-to-7-Segment latch/decoder driving DS3 via R23–R29 (330Ω)' };
+    case 'U11':
+      return { net: `U11 (74HC4511N Tens Driver · Digit ${state.tens})`, signal: poweredSig, detail: 'BCD-to-7-Segment latch/decoder driving DS2 via R16–R22 (330Ω)' };
+    case 'U12':
+      return { net: `U12 (74HC4511N Hundreds Driver · Digit ${state.hundreds})`, signal: poweredSig, detail: 'BCD-to-7-Segment latch/decoder driving DS1 via R9–R15 (330Ω)' };
+    case 'DS1':
+      return { net: `DS1 (5161AS Hundreds = ${state.powerOn ? state.hundreds : '-'})`, signal: poweredSig, detail: 'Common-Cathode 7-Segment LED display driven by U12' };
+    case 'DS2':
+      return { net: `DS2 (5161AS Tens = ${state.powerOn ? state.tens : '-'})`, signal: poweredSig, detail: 'Common-Cathode 7-Segment LED display driven by U11' };
+    case 'DS3':
+      return { net: `DS3 (5161AS Units = ${state.powerOn ? state.units : '-'})`, signal: poweredSig, detail: 'Common-Cathode 7-Segment LED display driven by U10' };
+    case 'LED1':
+      return { net: 'LED1 (Green Power Indicator)', signal: signals.ledPwr ? 'HIGH' : 'OFF', detail: '5V VCC rail indicator through R1 (330Ω)' };
+    case 'LED2':
+      return { net: 'LED2 (Yellow Auto Mode LED)', signal: signals.ledMode ? 'HIGH' : 'LOW', detail: `Lit when SW2 is in AUTO mode (${state.modeAuto ? 'ON' : 'OFF'})` };
+    case 'LED3':
+      return { net: 'LED3 (Blue Clock Pulse LED)', signal: signals.clkMain, detail: 'Flashes in sync with active CLK_MAIN pulses' };
+    case 'LED4':
+      return { net: 'LED4 (Red Count-Up Indicator)', signal: signals.ledDir ? 'HIGH' : 'LOW', detail: `Lit when SW3 is UP (${state.dirUp ? 'ON' : 'OFF'})` };
+    default:
+      return {
+        net: `${comp.ref} (${comp.value})`,
+        signal: poweredSig,
+        detail: `${comp.footprint.split(':')[1] ?? comp.footprint} · Nets: ${Object.values(comp.pins).filter(Boolean).join(', ')}`,
+      };
+  }
+}
+
+/** Photorealistic white-housing 5161AS 7-segment LED display matching top-down KiCad render */
+const RealisticSeg7: React.FC<{
+  comp: PlacedComponent;
   segments: [boolean, boolean, boolean, boolean, boolean, boolean, boolean];
   powered: boolean;
   color: 'red' | 'green';
-}> = ({ x, y, designator, digitLabel, segments, powered, color }) => {
+  showLabel: boolean;
+  onHover: (info: ProbeInfo | null) => void;
+  probeInfo: ProbeInfo;
+}> = ({ comp, segments, powered, color, showLabel, onHover, probeInfo }) => {
   const [a, b, c, d, e, f, g] = segments;
-  const onFill = color === 'red' ? '#FF2E2E' : '#22FF66';
+  const onFill = color === 'red' ? '#FF2626' : '#16D15A';
+  const onCore = color === 'red' ? '#FF7878' : '#86EFAC';
+  const offFill = '#D7DBE2';
   const glowFilter = color === 'red' ? 'url(#segGlowRed)' : 'url(#segGlowGreen)';
-  const offFill = '#22272F';
 
-  const segColor = (lit: boolean) => (powered && lit ? onFill : offFill);
+  const segFill = (lit: boolean) => (powered && lit ? onFill : offFill);
   const segFilter = (lit: boolean) => (powered && lit ? glowFilter : undefined);
 
+  // Pads span lx=0..10.16, ly=-7.62..+7.62 -> housing 12.8mm x 19.1mm centered at (5.08, 0)
   return (
-    <g transform={`translate(${x}, ${y})`}>
-      {/* Silkscreen label above */}
+    <g
+      transform={`translate(${comp.x}, ${comp.y})`}
+      className="cursor-crosshair"
+      onMouseEnter={() => onHover(probeInfo)}
+      onMouseLeave={() => onHover(null)}
+    >
+      {/* Grounded cast shadow onto green FR-4 */}
+      <rect x={-0.7} y={-8.8} width={12.9} height={19.2} rx={0.45} fill="rgba(0,0,0,0.42)" />
+      {/* Subtle 3D side/bottom resin bevel */}
+      <rect x={-1.35} y={-9.55} width={12.86} height={19.1} rx={0.4} fill="#D1D5DB" stroke="#9CA3AF" strokeWidth={0.18} />
+      {/* Crisp white top plastic face */}
+      <rect x={-1.35} y={-9.55} width={12.45} height={18.65} rx={0.35} fill="#F5F6F8" stroke="#FFFFFF" strokeWidth={0.14} />
+
+      {/* Slanted 7-segment diffuser cavity bars */}
+      <g transform="translate(1.45, -7.25) skewX(-7.5) translate(1.0, 0)">
+        {/* a: top */}
+        <polygon points="1.2,0.2 6.8,0.2 6.0,1.65 2.0,1.65" fill={segFill(a)} filter={segFilter(a)} />
+        {powered && a && <polygon points="1.8,0.65 6.2,0.65 5.8,1.25 2.2,1.25" fill={onCore} opacity={0.55} />}
+
+        {/* b: upper right */}
+        <polygon points="7.1,0.5 8.15,1.45 7.55,6.45 6.55,7.05 5.95,6.25 6.45,1.8" fill={segFill(b)} filter={segFilter(b)} />
+        {powered && b && <polygon points="7.2,1.3 7.65,1.75 7.2,6.0 6.6,6.35 6.4,5.9 6.75,1.9" fill={onCore} opacity={0.5} />}
+
+        {/* c: lower right */}
+        <polygon points="6.5,7.65 7.45,8.3 6.85,13.4 5.9,14.2 5.3,13.15 5.8,8.55" fill={segFill(c)} filter={segFilter(c)} />
+        {powered && c && <polygon points="6.55,8.3 7.0,8.7 6.5,12.9 5.95,13.3 5.75,12.8 6.1,8.75" fill={onCore} opacity={0.5} />}
+
+        {/* d: bottom */}
+        <polygon points="0.95,14.3 1.9,12.9 5.3,12.9 5.95,14.3" fill={segFill(d)} filter={segFilter(d)} />
+        {powered && d && <polygon points="1.65,13.85 2.15,13.3 5.1,13.3 5.45,13.85" fill={onCore} opacity={0.55} />}
+
+        {/* e: lower left */}
+        <polygon points="1.4,7.65 2.25,8.55 1.75,12.8 0.75,13.95 0.15,13.1 0.7,8.35" fill={segFill(e)} filter={segFilter(e)} />
+        {powered && e && <polygon points="1.35,8.35 1.85,8.8 1.4,12.55 0.85,13.1 0.65,12.65 1.0,8.7" fill={onCore} opacity={0.5} />}
+
+        {/* f: upper left */}
+        <polygon points="1.15,0.5 2.15,1.8 1.65,6.25 0.9,7.05 0.25,6.35 0.75,1.45" fill={segFill(f)} filter={segFilter(f)} />
+        {powered && f && <polygon points="1.2,1.3 1.7,1.9 1.35,5.9 0.9,6.35 0.65,5.95 1.0,1.75" fill={onCore} opacity={0.5} />}
+
+        {/* g: center */}
+        <polygon points="1.55,7.35 2.45,6.65 5.75,6.65 6.45,7.35 5.6,8.05 2.3,8.05" fill={segFill(g)} filter={segFilter(g)} />
+        {powered && g && <polygon points="2.15,7.35 2.65,7.0 5.5,7.0 5.9,7.35 5.45,7.7 2.55,7.7" fill={onCore} opacity={0.55} />}
+
+        {/* Decimal point dot (unlit neutral gray on 0-100 counter) */}
+        <circle cx={8.2} cy={13.6} r={0.68} fill={offFill} />
+      </g>
+
+      {showLabel && (
+        <text
+          x={5.08}
+          y={-10.6}
+          textAnchor="middle"
+          fill="#F8FAFC"
+          fontSize={2.1}
+          fontFamily="IBM Plex Mono, monospace"
+          fontWeight={600}
+        >
+          {comp.ref}
+        </text>
+      )}
+    </g>
+  );
+};
+
+/** Photorealistic top-down DIP IC package (DIP-8, DIP-14, DIP-16) */
+const RealisticDipIc: React.FC<{
+  comp: PlacedComponent;
+  showLabel: boolean;
+  onHover: (info: ProbeInfo | null) => void;
+  probeInfo: ProbeInfo;
+}> = ({ comp, showLabel, onHover, probeInfo }) => {
+  const count = comp.kind === 'dip8' ? 8 : comp.kind === 'dip14' ? 14 : 16;
+  const half = count / 2;
+  const xMin = -1.25;
+  const xMax = (half - 1) * 2.54 + 1.25;
+  const width = xMax - xMin;
+  const pins = Array.from({ length: half }, (_, i) => i);
+
+  return (
+    <g
+      transform={`translate(${comp.x}, ${comp.y})`}
+      className="cursor-crosshair"
+      onMouseEnter={() => onHover(probeInfo)}
+      onMouseLeave={() => onHover(null)}
+    >
+      {/* Metallic silver DIP legs top & bottom resting on gold pads */}
+      {pins.map((i) => {
+        const px = i * 2.54;
+        return (
+          <g key={i}>
+            <rect x={px - 0.36} y={-4.05} width={0.72} height={1.05} rx={0.14} fill="url(#silverPinGrad)" stroke="#64748B" strokeWidth={0.08} />
+            <rect x={px - 0.36} y={3.0} width={0.72} height={1.05} rx={0.14} fill="url(#silverPinGrad)" stroke="#64748B" strokeWidth={0.08} />
+          </g>
+        );
+      })}
+      {/* Cast shadow */}
+      <rect x={xMin + 0.45} y={-2.85} width={width} height={6.35} rx={0.35} fill="rgba(0,0,0,0.45)" />
+      {/* Outer beveled epoxy casing */}
+      <rect x={xMin} y={-3.2} width={width} height={6.4} rx={0.35} fill="#25282E" stroke="#181A1F" strokeWidth={0.18} />
+      {/* Raised matte charcoal top face */}
+      <rect x={xMin + 0.35} y={-2.8} width={width - 0.7} height={5.55} rx={0.22} fill="url(#icBodyGrad)" />
+      {/* Subtle top bevel glint */}
+      <line x1={xMin + 0.5} y1={-2.75} x2={xMax - 0.5} y2={-2.75} stroke="rgba(255,255,255,0.14)" strokeWidth={0.18} />
+      {/* Left semicircular Pin-1 notch */}
+      <path d={`M ${xMin} -1.05 A 1.05 1.05 0 0 1 ${xMin} 1.05 Z`} fill="#191C21" stroke="#4B5563" strokeWidth={0.12} />
+      {/* Subtle Pin-1 bottom-left dimple */}
+      <circle cx={xMin + 1.5} cy={1.8} r={0.42} fill="#262930" stroke="rgba(255,255,255,0.08)" strokeWidth={0.08} />
+      {/* Subtle laser-etched chip marking */}
       <text
-        x={0}
-        y={-8}
-        fill="#F8FAFC"
-        fontSize={10}
+        x={(xMin + xMax) / 2 + 0.3}
+        y={0.62}
+        textAnchor="middle"
+        fill={showLabel ? '#E2E8F0' : 'rgba(226,232,240,0.34)'}
+        fontSize={comp.kind === 'dip8' ? 1.55 : 1.85}
         fontFamily="IBM Plex Mono, monospace"
         fontWeight={600}
       >
-        {designator}
+        {comp.value}
       </text>
-      <text
-        x={108}
-        y={-8}
-        textAnchor="end"
-        fill="#94A3B8"
-        fontSize={9}
-        fontFamily="IBM Plex Mono, monospace"
-      >
-        {digitLabel}
-      </text>
-      {/* Module shadow */}
-      <rect x={3} y={3} width={108} height={142} rx={5} fill="rgba(0,0,0,0.5)" />
-      {/* Matte black housing */}
-      <rect x={0} y={0} width={108} height={142} rx={5} fill="#14171D" stroke="#334155" strokeWidth={1.4} />
-      {/* Inner recessed dark face */}
-      <rect x={8} y={8} width={92} height={126} rx={3} fill="#090B0E" stroke="#1E293B" strokeWidth={1} />
-
-      {/* Slanted 7-segment geometry (authentic 7-degree italic digit slant) */}
-      <g transform="translate(18, 16) skewX(-5) translate(6, 0)">
-        {/* a: top */}
-        <polygon
-          points="10,0 54,0 48,9 16,9"
-          fill={segColor(a)}
-          filter={segFilter(a)}
-        />
-        {/* b: upper right */}
-        <polygon
-          points="56,3 63,10 59,48 51,52 47,46 50,11"
-          fill={segColor(b)}
-          filter={segFilter(b)}
-        />
-        {/* c: lower right */}
-        <polygon
-          points="51,57 58,62 54,101 47,107 43,99 46,63"
-          fill={segColor(c)}
-          filter={segFilter(c)}
-        />
-        {/* d: bottom */}
-        <polygon
-          points="8,109 14,100 42,100 46,109"
-          fill={segColor(d)}
-          filter={segFilter(d)}
-        />
-        {/* e: lower left */}
-        <polygon
-          points="12,57 18,63 14,98 7,106 3,99 6,62"
-          fill={segColor(e)}
-          filter={segFilter(e)}
-        />
-        {/* f: upper left */}
-        <polygon
-          points="9,3 17,11 14,46 9,52 3,47 6,10"
-          fill={segColor(f)}
-          filter={segFilter(f)}
-        />
-        {/* g: center */}
-        <polygon
-          points="13,54 19,49 46,49 51,54 45,59 18,59"
-          fill={segColor(g)}
-          filter={segFilter(g)}
-        />
-        {/* Decimal point (unused, unlit) */}
-        <circle cx={67} cy={104} r={4} fill={offFill} />
-      </g>
+      {showLabel && (
+        <text
+          x={xMin}
+          y={-5.1}
+          fill="#F8FAFC"
+          fontSize={1.9}
+          fontFamily="IBM Plex Mono, monospace"
+          fontWeight={600}
+        >
+          {comp.ref}
+        </text>
+      )}
     </g>
   );
 };
 
-/** Status LED (5mm diffused) with realistic dome & radial glow */
-const StatusLed: React.FC<{
-  x: number;
-  y: number;
-  designator: string;
-  label: string;
+/** Photorealistic peanut-shaped 1/4W carbon-film axial resistor */
+const RealisticResistor: React.FC<{
+  comp: PlacedComponent;
+  showLabel: boolean;
+  onHover: (info: ProbeInfo | null) => void;
+  probeInfo: ProbeInfo;
+}> = ({ comp, showLabel, onHover, probeInfo }) => {
+  const vertical = comp.kind === 'res_v';
+  const bands = getResistorBands(comp.value);
+
+  // Peanut silhouette spanning x=1.9..8.26 (length 6.36mm), centered vertically at y=0
+  const peanutPath =
+    'M 2.0,-1.18 C 2.35,-1.28 2.95,-1.24 3.35,-1.02 L 6.81,-1.02 C 7.21,-1.24 7.81,-1.28 8.16,-1.18 C 8.42,-0.92 8.42,0.92 8.16,1.18 C 7.81,1.28 7.21,1.24 6.81,1.02 L 3.35,1.02 C 2.95,1.24 2.35,1.28 2.0,1.18 C 1.74,0.92 1.74,-0.92 2.0,-1.18 Z';
+
+  return (
+    <g
+      transform={`translate(${comp.x}, ${comp.y})`}
+      className="cursor-crosshair"
+      onMouseEnter={() => onHover(probeInfo)}
+      onMouseLeave={() => onHover(null)}
+    >
+      <g transform={vertical ? 'rotate(90)' : undefined}>
+        {/* Tinned silver leads entering gold pads */}
+        <line x1={0} y1={0} x2={10.16} y2={0} stroke="#D5DCE4" strokeWidth={0.55} strokeLinecap="round" />
+        <line x1={0.2} y1={-0.12} x2={9.96} y2={-0.12} stroke="#F8FAFC" strokeWidth={0.18} />
+        {/* Soft cast shadow */}
+        <path d={peanutPath} transform="translate(0.35, 0.42)" fill="rgba(0,0,0,0.4)" />
+        {/* Cylindrical beige/tan carbon-film body */}
+        <path d={peanutPath} fill="url(#resBodyGrad)" stroke="#7F6339" strokeWidth={0.14} />
+        {/* 4 EIA color bands */}
+        <rect x={2.68} y={-1.08} width={0.62} height={2.16} rx={0.12} fill={bands[0]} opacity={0.92} />
+        <rect x={3.85} y={-0.98} width={0.62} height={1.96} rx={0.1} fill={bands[1]} opacity={0.92} />
+        <rect x={4.98} y={-0.98} width={0.62} height={1.96} rx={0.1} fill={bands[2]} opacity={0.92} />
+        <rect x={6.82} y={-1.08} width={0.56} height={2.16} rx={0.12} fill={bands[3]} opacity={0.92} />
+        {/* Cylindrical top gloss reflection across body & bands */}
+        <rect x={2.1} y={-0.78} width={5.95} height={0.44} rx={0.2} fill="rgba(255,255,255,0.34)" />
+      </g>
+      {showLabel && !vertical && (
+        <text x={5.08} y={-1.95} textAnchor="middle" fill="#E2E8F0" fontSize={1.55} fontFamily="IBM Plex Mono, monospace">
+          {comp.ref}
+        </text>
+      )}
+    </g>
+  );
+};
+
+/** Photorealistic top-down 5mm diffused/glossy LED */
+const RealisticLed: React.FC<{
+  comp: PlacedComponent;
   lit: boolean;
   color: 'green' | 'yellow' | 'blue' | 'red';
-}> = ({ x, y, designator, label, lit, color }) => {
-  const palette = {
-    green: { on: '#22C55E', core: '#BBF7D0', off: '#143321', glow: 'rgba(34,197,94,0.65)' },
-    yellow: { on: '#FACC15', core: '#FEF9C3', off: '#3A3210', glow: 'rgba(250,204,21,0.65)' },
-    blue: { on: '#38BDF8', core: '#E0F2FE', off: '#112A3E', glow: 'rgba(56,189,248,0.75)' },
-    red: { on: '#EF4444', core: '#FECACA', off: '#3B1517', glow: 'rgba(239,68,68,0.65)' },
+  showLabel: boolean;
+  onHover: (info: ProbeInfo | null) => void;
+  probeInfo: ProbeInfo;
+}> = ({ comp, lit, color, showLabel, onHover, probeInfo }) => {
+  const gradId = {
+    green: lit ? 'url(#ledGreenOn)' : 'url(#ledGreenOff)',
+    yellow: lit ? 'url(#ledYellowOn)' : 'url(#ledYellowOff)',
+    blue: lit ? 'url(#ledBlueOn)' : 'url(#ledBlueOff)',
+    red: lit ? 'url(#ledRedOn)' : 'url(#ledRedOff)',
+  }[color];
+
+  const haloColor = {
+    green: '#22C55E',
+    yellow: '#FACC15',
+    blue: '#3B82F6',
+    red: '#EF4444',
+  }[color];
+
+  const rimStroke = {
+    green: lit ? '#4ADE80' : '#14532D',
+    yellow: lit ? '#FEF08A' : '#713F12',
+    blue: lit ? '#93C5FD' : '#1E3A8A',
+    red: lit ? '#FCA5A5' : '#7F1D1D',
   }[color];
 
   return (
-    <g transform={`translate(${x}, ${y})`}>
-      {/* Outer glow halo when lit */}
-      {lit && <circle cx={0} cy={0} r={20} fill={palette.glow} opacity={0.42} filter="url(#ledBlur)" />}
-      {/* Silkscreen ring with cathode flat */}
-      <circle cx={0} cy={0} r={11.5} fill="none" stroke="rgba(241,245,249,0.55)" strokeWidth={1} />
-      {/* LED bezel */}
-      <circle cx={0} cy={0} r={9.5} fill="#0F172A" stroke="#334155" strokeWidth={1} />
-      {/* LED dome */}
-      <circle cx={0} cy={0} r={7.8} fill={lit ? palette.on : palette.off} />
-      {/* Specular highlight / hot center */}
-      <circle cx={lit ? 0 : -2.2} cy={lit ? 0 : -2.2} r={lit ? 3.5 : 2} fill={lit ? palette.core : 'rgba(255,255,255,0.22)'} />
-      {/* Silkscreen labels */}
-      <text x={0} y={-15} textAnchor="middle" fill="#F8FAFC" fontSize={8.5} fontFamily="IBM Plex Mono, monospace" fontWeight={600}>
-        {designator}
-      </text>
-      <text x={0} y={22} textAnchor="middle" fill={lit ? '#F8FAFC' : '#94A3B8'} fontSize={8.5} fontFamily="IBM Plex Mono, monospace" fontWeight={600}>
-        {label}
-      </text>
+    <g
+      transform={`translate(${comp.x + 1.27}, ${comp.y})`}
+      className="cursor-crosshair"
+      onMouseEnter={() => onHover(probeInfo)}
+      onMouseLeave={() => onHover(null)}
+    >
+      {/* Cast light bloom on green PCB when illuminated */}
+      {lit && <circle cx={0} cy={0} r={5.6} fill={haloColor} opacity={0.34} filter="url(#ledGlow)" />}
+      {/* Grounded body shadow */}
+      <circle cx={0.45} cy={0.55} r={2.85} fill="rgba(0,0,0,0.45)" />
+      {/* Base rim flange with flat cathode edge on left */}
+      <circle cx={0} cy={0} r={2.75} fill={rimStroke} opacity={0.85} />
+      {/* 5mm domed epoxy lens */}
+      <circle cx={0} cy={0} r={2.45} fill={gradId} />
+      {/* Bright inner die hotspot when lit */}
+      {lit && <circle cx={0} cy={0} r={1.05} fill="#FFFFFF" opacity={0.52} filter="url(#ledGlow)" />}
+      {/* Crisp curved specular crescent highlight */}
+      <ellipse cx={-0.75} cy={-0.85} rx={0.95} ry={0.52} transform="rotate(-32 -0.75 -0.85)" fill="rgba(255,255,255,0.52)" />
+      {showLabel && (
+        <text x={0} y={-3.7} textAnchor="middle" fill="#F8FAFC" fontSize={1.75} fontFamily="IBM Plex Mono, monospace" fontWeight={600}>
+          {comp.ref}
+        </text>
+      )}
     </g>
   );
 };
 
-/** Interactive SPDT Slide Switch directly clickable on the PCB */
-const PcbSlideSwitch: React.FC<{
-  x: number;
-  y: number;
-  designator: string;
-  leftLabel: string;
-  rightLabel: string;
+/** Interactive SPDT Slide Switch matching exact KiCad white-metal + black-actuator style */
+const RealisticSlideSwitch: React.FC<{
+  comp: PlacedComponent;
   isRight: boolean;
   onClick: () => void;
-}> = ({ x, y, designator, leftLabel, rightLabel, isRight, onClick }) => {
+  showLabel: boolean;
+  onHover: (info: ProbeInfo | null) => void;
+  probeInfo: ProbeInfo;
+}> = ({ comp, isRight, onClick, showLabel, onHover, probeInfo }) => {
+  const [hovered, setHovered] = useState(false);
+
   return (
     <g
-      transform={`translate(${x}, ${y})`}
-      onClick={onClick}
-      className="cursor-pointer group"
+      data-pcb-interactive="true"
+      transform={`translate(${comp.x}, ${comp.y})`}
+      className="cursor-pointer"
       role="switch"
       aria-checked={isRight}
-      aria-label={`${designator} ${isRight ? rightLabel : leftLabel}`}
+      aria-label={probeInfo.net}
+      onClick={(e) => {
+        e.stopPropagation();
+        onClick();
+      }}
+      onMouseEnter={() => {
+        setHovered(true);
+        onHover(probeInfo);
+      }}
+      onMouseLeave={() => {
+        setHovered(false);
+        onHover(null);
+      }}
     >
-      {/* Silkscreen title */}
-      <text x={28} y={-10} textAnchor="middle" fill="#F8FAFC" fontSize={9.5} fontFamily="IBM Plex Mono, monospace" fontWeight={600}>
-        {designator}
-      </text>
-      {/* Outer metal shroud */}
-      <rect
-        x={0}
-        y={0}
-        width={56}
-        height={26}
-        rx={3}
-        fill="#272E3A"
-        stroke="#94A3B8"
-        strokeWidth={1.3}
-      />
-      {/* Recessed track */}
-      <rect x={5} y={5} width={46} height={16} rx={2} fill="#0D1117" />
-      {/* 3 solder pads below */}
-      <circle cx={12} cy={31} r={3} fill="#C9A227" />
-      <circle cx={28} cy={31} r={3} fill="#C9A227" />
-      <circle cx={44} cy={31} r={3} fill="#C9A227" />
-      {/* Sliding actuator nub */}
+      {/* Subtle interactive focus ring on hover */}
+      {hovered && (
+        <rect x={-2.4} y={-3.1} width={9.9} height={6.2} rx={0.9} fill="none" stroke="#F59E0B" strokeWidth={0.35} />
+      )}
+      {/* Cast shadow */}
+      <rect x={-1.15} y={-1.85} width={8.3} height={4.6} rx={0.35} fill="rgba(0,0,0,0.45)" />
+      {/* Silver-white metallic switch housing */}
+      <rect x={-1.6} y={-2.3} width={8.28} height={4.6} rx={0.3} fill="url(#metalHousingGrad)" stroke="#94A3B8" strokeWidth={0.2} />
+      {/* Recessed dark inner track slot */}
+      <rect x={0.1} y={-1.1} width={4.88} height={2.2} rx={0.2} fill="#0F131A" stroke="#475569" strokeWidth={0.14} />
+      {/* Animated black sliding actuator nub */}
       <g
         style={{
-          transform: `translateX(${isRight ? 24 : 0}px)`,
+          transform: `translateX(${isRight ? 2.45 : 0}px)`,
           transition: 'transform 140ms cubic-bezier(0.16, 1, 0.3, 1)',
         }}
       >
-        <rect
-          x={6}
-          y={4}
-          width={20}
-          height={18}
-          rx={2}
-          fill={isRight ? '#F59E0B' : '#CBD5E1'}
-          stroke="#0F172A"
-          strokeWidth={1}
-        />
-        {/* Grip ridges */}
-        <line x1={12} y1={7} x2={12} y2={19} stroke="rgba(15,23,42,0.45)" strokeWidth={1.2} />
-        <line x1={16} y1={7} x2={16} y2={19} stroke="rgba(15,23,42,0.45)" strokeWidth={1.2} />
-        <line x1={20} y1={7} x2={20} y2={19} stroke="rgba(15,23,42,0.45)" strokeWidth={1.2} />
+        <rect x={0.28} y={-1.25} width={2.08} height={2.5} rx={0.22} fill="#1F242C" stroke="#0B0E14" strokeWidth={0.14} />
+        <rect x={0.45} y={-1.08} width={1.74} height={0.5} rx={0.1} fill="rgba(255,255,255,0.22)" />
+        {/* Tiny grip grooves */}
+        <line x1={0.95} y1={-0.75} x2={0.95} y2={0.9} stroke="rgba(255,255,255,0.16)" strokeWidth={0.16} />
+        <line x1={1.32} y1={-0.75} x2={1.32} y2={0.9} stroke="rgba(255,255,255,0.16)" strokeWidth={0.16} />
+        <line x1={1.69} y1={-0.75} x2={1.69} y2={0.9} stroke="rgba(255,255,255,0.16)" strokeWidth={0.16} />
       </g>
-      {/* Position labels */}
-      <text
-        x={0}
-        y={44}
-        textAnchor="start"
-        fill={!isRight ? '#F8FAFC' : '#94A3B8'}
-        fontSize={8.5}
-        fontFamily="IBM Plex Mono, monospace"
-        fontWeight={!isRight ? 700 : 400}
-      >
-        {leftLabel}
-      </text>
-      <text
-        x={56}
-        y={44}
-        textAnchor="end"
-        fill={isRight ? '#FCD34D' : '#94A3B8'}
-        fontSize={8.5}
-        fontFamily="IBM Plex Mono, monospace"
-        fontWeight={isRight ? 700 : 400}
-      >
-        {rightLabel}
-      </text>
+      {showLabel && (
+        <text x={2.54} y={-3.15} textAnchor="middle" fill="#FDE68A" fontSize={1.85} fontFamily="IBM Plex Mono, monospace" fontWeight={600}>
+          {comp.ref}
+        </text>
+      )}
     </g>
   );
 };
 
-/** Interactive Tactile Push Button (6x6mm Omron style) */
-const PcbPushButton: React.FC<{
-  x: number;
-  y: number;
-  designator: string;
-  label: string;
-  capColor: string;
+/** Interactive 6x6mm Omron-style Tactile Push Button matching exact KiCad white-plate + black-plunger look */
+const RealisticPushButton: React.FC<{
+  comp: PlacedComponent;
   pressed: boolean;
   onPress: () => void;
   onRelease: () => void;
-}> = ({ x, y, designator, label, capColor, pressed, onPress, onRelease }) => {
+  showLabel: boolean;
+  onHover: (info: ProbeInfo | null) => void;
+  probeInfo: ProbeInfo;
+}> = ({ comp, pressed, onPress, onRelease, showLabel, onHover, probeInfo }) => {
+  const [hovered, setHovered] = useState(false);
+
   return (
     <g
-      transform={`translate(${x}, ${y})`}
+      data-pcb-interactive="true"
+      transform={`translate(${comp.x + 3.175}, ${comp.y + 2.54})`}
       className="cursor-pointer select-none"
+      role="button"
+      aria-label={probeInfo.net}
       onPointerDown={(e) => {
+        e.stopPropagation();
         e.preventDefault();
         onPress();
       }}
       onPointerUp={onRelease}
       onPointerLeave={() => {
+        setHovered(false);
+        onHover(null);
         if (pressed) onRelease();
       }}
-      role="button"
-      aria-label={`${designator} ${label}`}
+      onMouseEnter={() => {
+        setHovered(true);
+        onHover(probeInfo);
+      }}
     >
-      <text x={20} y={-8} textAnchor="middle" fill="#F8FAFC" fontSize={9.5} fontFamily="IBM Plex Mono, monospace" fontWeight={600}>
-        {designator}
-      </text>
-      {/* 4 corner gold solder pads */}
-      <circle cx={-3} cy={4} r={3.2} fill="#C9A227" />
-      <circle cx={43} cy={4} r={3.2} fill="#C9A227" />
-      <circle cx={-3} cy={36} r={3.2} fill="#C9A227" />
-      <circle cx={43} cy={36} r={3.2} fill="#C9A227" />
-      {/* Silver metal housing */}
-      <rect x={0} y={0} width={40} height={40} rx={4} fill="#CBD5E1" stroke="#64748B" strokeWidth={1.3} />
-      {/* 4 plastic corner rivets */}
-      <circle cx={6} cy={6} r={2.4} fill="#1E293B" />
-      <circle cx={34} cy={6} r={2.4} fill="#1E293B" />
-      <circle cx={6} cy={34} r={2.4} fill="#1E293B" />
-      <circle cx={34} cy={34} r={2.4} fill="#1E293B" />
-      {/* Tactile plunger cap */}
+      {hovered && (
+        <rect x={-3.9} y={-3.9} width={7.8} height={7.8} rx={0.8} fill="none" stroke="#F59E0B" strokeWidth={0.35} />
+      )}
+      {/* Cast shadow */}
+      <rect x={-2.75} y={-2.7} width={6.3} height={6.3} rx={0.45} fill="rgba(0,0,0,0.45)" />
+      {/* Square brushed white-silver top metal cover */}
+      <rect x={-3.15} y={-3.15} width={6.3} height={6.3} rx={0.4} fill="url(#metalHousingGrad)" stroke="#94A3B8" strokeWidth={0.22} />
+      {/* 4 dark corner melt rivets */}
+      <circle cx={-2.25} cy={-2.25} r={0.48} fill="#1E242D" />
+      <circle cx={2.25} cy={-2.25} r={0.48} fill="#1E242D" />
+      <circle cx={-2.25} cy={2.25} r={0.48} fill="#1E242D" />
+      <circle cx={2.25} cy={2.25} r={0.48} fill="#1E242D" />
+      {/* Inner collar ring */}
+      <circle cx={0} cy={0} r={2.15} fill="#CBD5E1" stroke="#64748B" strokeWidth={0.18} />
+      {/* Round tactile black plunger cap */}
       <circle
-        cx={20}
-        cy={20}
-        r={pressed ? 11.2 : 12.6}
-        fill={capColor}
-        stroke="#0F172A"
-        strokeWidth={1.4}
+        cx={0}
+        cy={0}
+        r={pressed ? 1.62 : 1.86}
+        fill={pressed ? '#0F131A' : 'url(#plungerGrad)'}
+        stroke="#0B0E14"
+        strokeWidth={0.2}
       />
-      <circle cx={17} cy={17} r={3.5} fill="rgba(255,255,255,0.22)" />
-      <text x={20} y={53} textAnchor="middle" fill="#E2E8F0" fontSize={8.5} fontFamily="IBM Plex Mono, monospace" fontWeight={600}>
-        {label}
-      </text>
+      {!pressed && <ellipse cx={-0.5} cy={-0.55} rx={0.62} ry={0.35} transform="rotate(-30 -0.5 -0.55)" fill="rgba(255,255,255,0.22)" />}
+      {showLabel && (
+        <text x={0} y={-4.1} textAnchor="middle" fill="#FDE68A" fontSize={1.8} fontFamily="IBM Plex Mono, monospace" fontWeight={600}>
+          {comp.ref}
+        </text>
+      )}
     </g>
   );
 };
@@ -494,6 +679,12 @@ export const PcbCanvas: React.FC<PcbCanvasProps> = ({
   state,
   signals,
   showTraces,
+  showLabels: controlledShowLabels,
+  onToggleLabels,
+  locale = 'en',
+  spotlightRefs,
+  spotlightLabel,
+  onClearSpotlight,
   onTogglePower,
   onToggleMode,
   onToggleDir,
@@ -503,882 +694,1676 @@ export const PcbCanvas: React.FC<PcbCanvasProps> = ({
   onResetRelease,
   onChangeFreq,
 }) => {
+  const isAr = locale === 'ar';
+  const { brand } = useAcademyBrand();
   const [probe, setProbe] = useState<ProbeInfo | null>(null);
+  const [hoveredNet, setHoveredNet] = useState<string | null>(null);
+  const [internalShowLabels, setInternalShowLabels] = useState<boolean>(false);
+  const [backdrop, setBackdrop] = useState<StageBackdrop>('slate');
+  const [showRulers, setShowRulers] = useState<boolean>(true);
+  const [zoom, setZoom] = useState<number>(1);
+  const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [cursorMm, setCursorMm] = useState<{ x: number; y: number } | null>(null);
+  const [isPanning, setIsPanning] = useState<boolean>(false);
+  const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
+  const [stageSize, setStageSize] = useState<{ w: number; h: number }>({ w: 960, h: 520 });
+
+  const stageOuterRef = useRef<HTMLDivElement | null>(null);
+  const viewportRef = useRef<HTMLDivElement | null>(null);
+  const panDragRef = useRef<{
+    pointerId: number;
+    startClientX: number;
+    startClientY: number;
+    startPanX: number;
+    startPanY: number;
+    moved: boolean;
+  } | null>(null);
+
+  const showLabels = controlledShowLabels ?? internalShowLabels;
+  const handleToggleLabels = useCallback(() => {
+    if (onToggleLabels) {
+      onToggleLabels();
+    } else {
+      setInternalShowLabels((v) => !v);
+    }
+  }, [onToggleLabels]);
+
+  const spotlightSet = useMemo(() => new Set(spotlightRefs ?? []), [spotlightRefs]);
+
+  // Exact 180x125mm component placement & real 2-layer A* routed copper traces (cached once)
+  const components = useMemo(() => buildPlacedComponents(), []);
+  const routeGeom = useMemo(() => routePcbGeometry(), []);
+
+  // Group routed copper segments by layer + netName for silky-smooth SVG rendering & instant net probing
+  const groupedTracks = useMemo(() => {
+    const fcu = new Map<string, { d: string; width: number }>();
+    const bcu = new Map<string, { d: string; width: number }>();
+    for (const seg of routeGeom.segments) {
+      const target = seg.layer === 'F.Cu' ? fcu : bcu;
+      const existing = target.get(seg.netName);
+      const part = `M${seg.x1} ${seg.y1}L${seg.x2} ${seg.y2}`;
+      if (existing) {
+        existing.d += part;
+      } else {
+        target.set(seg.netName, { d: part, width: seg.width });
+      }
+    }
+    return {
+      fcu: Array.from(fcu.entries()).map(([netName, data]) => ({ netName, ...data })),
+      bcu: Array.from(bcu.entries()).map(([netName, data]) => ({ netName, ...data })),
+    };
+  }, [routeGeom]);
+
+  // Track exact pixel geometry of the stage viewport so SVG viewBox & millimeter rulers align sub-pixel
+  useEffect(() => {
+    const el = viewportRef.current;
+    if (!el) return;
+    const update = () => {
+      const rect = el.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        setStageSize({ w: rect.width, h: rect.height });
+      }
+    };
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [showRulers, isFullscreen]);
+
+  // Track Fullscreen API state
+  useEffect(() => {
+    const onFsChange = () => {
+      setIsFullscreen(Boolean(document.fullscreenElement && document.fullscreenElement === stageOuterRef.current));
+    };
+    document.addEventListener('fullscreenchange', onFsChange);
+    return () => document.removeEventListener('fullscreenchange', onFsChange);
+  }, []);
+
+  // Compute mathematically calibrated viewBox matching container aspect ratio
+  const viewBoxGeom = useMemo(() => {
+    const padX = 18;
+    const padY = 14;
+    const targetW = BOARD_W_MM + padX * 2; // 216mm generous framing
+    const targetH = BOARD_H_MM + padY * 2; // 153mm generous framing
+    const containerAspect = Math.max(0.5, stageSize.w / Math.max(1, stageSize.h));
+    const targetAspect = targetW / targetH;
+
+    let baseW = targetW;
+    let baseH = targetH;
+    if (containerAspect > targetAspect) {
+      baseH = targetH;
+      baseW = targetH * containerAspect;
+    } else {
+      baseW = targetW;
+      baseH = targetW / containerAspect;
+    }
+
+    const vbW = baseW / zoom;
+    const vbH = baseH / zoom;
+    const centerX = BOARD_W_MM / 2 + pan.x;
+    const centerY = BOARD_H_MM / 2 + pan.y;
+    const vbX = centerX - vbW / 2;
+    const vbY = centerY - vbH / 2;
+
+    return { baseW, baseH, vbX, vbY, vbW, vbH };
+  }, [stageSize.w, stageSize.h, zoom, pan.x, pan.y]);
+
+  const clampPan = useCallback(
+    (nextPan: { x: number; y: number }, targetZoom: number) => {
+      if (targetZoom <= 1.001) return { x: 0, y: 0 };
+      const maxPanX = (BOARD_W_MM / 2) * (1 - 1 / targetZoom) + 18;
+      const maxPanY = (BOARD_H_MM / 2) * (1 - 1 / targetZoom) + 14;
+      return {
+        x: Math.max(-maxPanX, Math.min(maxPanX, nextPan.x)),
+        y: Math.max(-maxPanY, Math.min(maxPanY, nextPan.y)),
+      };
+    },
+    []
+  );
+
+  const handleFitBoard = useCallback(() => {
+    setZoom(1);
+    setPan({ x: 0, y: 0 });
+  }, []);
+
+  const handleStepZoom = useCallback(
+    (delta: number) => {
+      setZoom((prev) => {
+        const next = Math.max(1, Math.min(4, Math.round((prev + delta) * 20) / 20));
+        setPan((p) => clampPan(p, next));
+        return next;
+      });
+    },
+    [clampPan]
+  );
+
+  const handleToggleFullscreen = useCallback(() => {
+    const el = stageOuterRef.current;
+    if (!el) return;
+    if (!document.fullscreenElement) {
+      void el.requestFullscreen?.().catch(() => {});
+    } else {
+      void document.exitFullscreen?.().catch(() => {});
+    }
+  }, []);
+
+  // Keyboard shortcut '0' to reset zoom / Fit Board
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      if (e.key === '0') {
+        handleFitBoard();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [handleFitBoard]);
+
+  // Smooth wheel-zoom centered on cursor (1.0x to 4.0x)
+  useEffect(() => {
+    const el = viewportRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const rect = el.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+
+      const fx = (e.clientX - rect.left) / rect.width;
+      const fy = (e.clientY - rect.top) / rect.height;
+
+      const zoomFactor = e.deltaY < 0 ? 1.14 : 1 / 1.14;
+      const nextZoom = Math.max(1, Math.min(4, Math.round(zoom * zoomFactor * 100) / 100));
+      if (nextZoom === zoom) return;
+
+      // Millimeter coordinate currently under cursor
+      const mmX = viewBoxGeom.vbX + fx * viewBoxGeom.vbW;
+      const mmY = viewBoxGeom.vbY + fy * viewBoxGeom.vbH;
+
+      const nextVbW = viewBoxGeom.baseW / nextZoom;
+      const nextVbH = viewBoxGeom.baseH / nextZoom;
+
+      // Solve next center so mmX, mmY remains directly beneath the cursor
+      const nextCenterX = mmX - (fx - 0.5) * nextVbW;
+      const nextCenterY = mmY - (fy - 0.5) * nextVbH;
+
+      const nextPan = clampPan(
+        { x: nextCenterX - BOARD_W_MM / 2, y: nextCenterY - BOARD_H_MM / 2 },
+        nextZoom
+      );
+
+      setZoom(nextZoom);
+      setPan(nextPan);
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, [zoom, viewBoxGeom, clampPan]);
+
+  const handleStagePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
+    // Never steal clicks from interactive PCB switches, pushbuttons, or trimmer RV1
+    if ((e.target as Element | null)?.closest('[data-pcb-interactive="true"]')) return;
+    if (zoom <= 1.001) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    panDragRef.current = {
+      pointerId: e.pointerId,
+      startClientX: e.clientX,
+      startClientY: e.clientY,
+      startPanX: pan.x,
+      startPanY: pan.y,
+      moved: false,
+    };
+  };
+
+  const handleStagePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const el = viewportRef.current;
+    if (el) {
+      const rect = el.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        const fx = (e.clientX - rect.left) / rect.width;
+        const fy = (e.clientY - rect.top) / rect.height;
+        const mmX = viewBoxGeom.vbX + fx * viewBoxGeom.vbW;
+        const mmY = viewBoxGeom.vbY + fy * viewBoxGeom.vbH;
+        setCursorMm({ x: mmX, y: mmY });
+      }
+    }
+
+    const drag = panDragRef.current;
+    if (!drag || zoom <= 1.001) return;
+    const dxPx = e.clientX - drag.startClientX;
+    const dyPx = e.clientY - drag.startClientY;
+    if (!drag.moved && Math.hypot(dxPx, dyPx) < 3) return;
+    drag.moved = true;
+    if (!isPanning) setIsPanning(true);
+
+    const mmPerPxX = viewBoxGeom.vbW / Math.max(1, stageSize.w);
+    const mmPerPxY = viewBoxGeom.vbH / Math.max(1, stageSize.h);
+    const nextPan = clampPan(
+      {
+        x: drag.startPanX - dxPx * mmPerPxX,
+        y: drag.startPanY - dyPx * mmPerPxY,
+      },
+      zoom
+    );
+    setPan(nextPan);
+  };
+
+  const handleStagePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (panDragRef.current) {
+      try {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      } catch {
+        // Ignore if not captured
+      }
+      panDragRef.current = null;
+      setIsPanning(false);
+    }
+  };
 
   // Potentiometer rotation angle (-135 deg at 0.5Hz to +135 deg at 10Hz)
   const potAngle = -135 + ((state.freqHz - 0.5) / 9.5) * 270;
 
-  // Define realistic 45-degree mitered copper traces across all stages
-  const traces: TraceDef[] = [
-    // Main VCC +5V bus (thick power trace)
-    {
-      id: 'tr-vcc-main',
-      d: 'M 74 102 L 114 102 M 170 102 L 238 102 L 260 124 L 260 250 L 1060 250 L 1060 540',
-      signal: signals.vcc,
-      net: 'VCC (+5V Rail)',
-      detail: 'J1 → SW1 → C1/C2 → U1–U12 VCC pins & pull-ups',
-      width: 3.4,
-    },
-    // Power LED trace
-    {
-      id: 'tr-pwr-led',
-      d: 'M 196 110 L 196 176 L 208 176',
-      signal: signals.vcc,
-      net: 'VCC → R1 → LED1',
-      detail: '330Ω current-limited 5V power indicator (Green)',
-      width: 2.2,
-    },
-    // NE555 CLK_AUTO (U1:3 -> U3:3)
-    {
-      id: 'tr-clk-auto',
-      d: 'M 134 346 L 134 366 L 348 366 L 364 350 L 364 346',
-      signal: signals.clkAuto,
-      net: 'CLK_AUTO (NE555 OUT)',
-      detail: `U1:3 → U3:3 (74HC157 1B) · ${state.freqHz.toFixed(1)} Hz astable square wave`,
-      width: 2.5,
-    },
-    // BTN_CLK -> R4/C5 -> U2:1
-    {
-      id: 'tr-btn-clk-raw',
-      d: 'M 114 468 L 154 468 L 166 480 L 196 480',
-      signal: state.powerOn ? (state.btnClkPressed ? 'LOW' : 'HIGH') : 'OFF',
-      net: 'BTN_CLK_RAW',
-      detail: 'BTN_CLK → R4 (10kΩ) + C5 (100nF) → U2:1 (74HC14 Schmitt debounce)',
-      width: 2.2,
-    },
-    // U2:2 CLK_MANUAL -> U3:2
-    {
-      id: 'tr-clk-manual',
-      d: 'M 212 422 L 212 384 L 336 384 L 350 370 L 350 346',
-      signal: signals.clkManual,
-      net: 'CLK_MANUAL',
-      detail: 'U2:2 (74HC14 1Y) → U3:2 (74HC157 1A) · Debounced manual step pulse',
-      width: 2.5,
-    },
-    // SW2 MODE_SEL -> U3:1 & LED2
-    {
-      id: 'tr-mode-sel',
-      d: 'M 224 584 L 224 540 L 290 540 L 334 496 L 334 346 M 224 584 L 288 584',
-      signal: signals.modeSel,
-      net: 'MODE_SEL (SW2)',
-      detail: 'SW2:2 → U3:1 (74HC157 S) & R6 → LED2 (Yellow Auto Mode)',
-      width: 2.3,
-    },
-    // U3:4 CLK_MAIN -> LED3 & U7:1,4
-    {
-      id: 'tr-clk-main',
-      d: 'M 380 346 L 380 374 L 418 374 L 418 338 M 380 374 L 380 510 L 408 538 L 748 538 L 748 548',
-      signal: signals.clkMain,
-      net: 'CLK_MAIN (Active Clock)',
-      detail: 'U3:4 (74HC157 1Y) → R7/LED3 (Blue) & U7:1, U7:4 (74HC08)',
-      width: 2.8,
-    },
-    // SW3 DIR_SEL -> LED4, U8:1, U7:2
-    {
-      id: 'tr-dir-sel',
-      d: 'M 442 586 L 500 586 M 442 586 L 442 618 L 578 618 L 578 598 M 578 618 L 764 618 L 764 598',
-      signal: signals.dirSel,
-      net: 'DIR_SEL (SW3)',
-      detail: 'SW3:2 → R8/LED4 (Red UP), U8:1 (74HC04), U7:2 (74HC08)',
-      width: 2.3,
-    },
-    // U8:2 /DIR_SEL -> U7:5
-    {
-      id: 'tr-dir-inv',
-      d: 'M 594 598 L 594 630 L 792 630 L 792 598',
-      signal: signals.dirSelInv,
-      net: '/DIR_SEL',
-      detail: 'U8:2 (74HC04 1Y) → U7:5 (74HC08 2B DOWN enable)',
-      width: 2.1,
-    },
-    // U8:4 CPU_IN & U8:6 CPD_IN -> U4:5 & U4:4 (Units 74HC192)
-    {
-      id: 'tr-cpu-in',
-      d: 'M 624 542 L 624 494 L 938 494 L 938 456',
-      signal: signals.cpuIn,
-      net: 'CPU_IN (Count Up Clock)',
-      detail: 'U8:4 (74HC04 2Y) → U4:5 (Units 74HC192 CPU, idle HIGH)',
-      width: 2.5,
-    },
-    {
-      id: 'tr-cpd-in',
-      d: 'M 654 542 L 654 504 L 922 504 L 922 456',
-      signal: signals.cpdIn,
-      net: 'CPD_IN (Count Down Clock)',
-      detail: 'U8:6 (74HC04 3Y) → U4:4 (Units 74HC192 CPD, idle HIGH)',
-      width: 2.5,
-    },
-    // Ripple Carry / Borrow Cascade: U4 -> U5 -> U6
-    {
-      id: 'tr-u4-tcu',
-      d: 'M 946 400 L 946 382 L 852 382 L 838 396 L 838 456 L 750 456',
-      signal: signals.u4Tcu,
-      net: 'U4_TCU (Units Carry → Tens CPU)',
-      detail: 'U4:12 (/TCU) → U5:5 (Tens 74HC192 CPU)',
-      width: 2.2,
-    },
-    {
-      id: 'tr-u4-tcd',
-      d: 'M 930 400 L 930 374 L 846 374 L 830 390 L 830 464 L 734 464 L 734 456',
-      signal: signals.u4Tcd,
-      net: 'U4_TCD (Units Borrow → Tens CPD)',
-      detail: 'U4:13 (/TCD) → U5:4 (Tens 74HC192 CPD)',
-      width: 2.2,
-    },
-    {
-      id: 'tr-u5-tcu',
-      d: 'M 756 400 L 756 382 L 662 382 L 648 396 L 648 456 L 560 456',
-      signal: signals.u5Tcu,
-      net: 'U5_TCU (Tens Carry → Hundreds CPU)',
-      detail: 'U5:12 (/TCU) → U6:5 (Hundreds 74HC192 CPU)',
-      width: 2.2,
-    },
-    {
-      id: 'tr-u5-tcd',
-      d: 'M 740 400 L 740 374 L 656 374 L 640 390 L 640 464 L 544 464 L 544 456',
-      signal: signals.u5Tcd,
-      net: 'U5_TCD (Tens Borrow → Hundreds CPD)',
-      detail: 'U5:13 (/TCD) → U6:4 (Hundreds 74HC192 CPD)',
-      width: 2.2,
-    },
-    // BTN_RST -> U2:3 -> U9:2 (RST_PULSE)
-    {
-      id: 'tr-rst-pulse',
-      d: 'M 114 590 L 154 590 L 176 568 L 176 480 M 228 480 L 228 650 L 926 650 L 926 598',
-      signal: signals.rstPulse,
-      net: 'RST_PULSE (Manual Reset & POR)',
-      detail: 'BTN_RST + R5/C6 → U2:3→4 → U9:2 (74HC32 1B)',
-      width: 2.2,
-    },
-    // Boundary OVER_100 (U7C -> D1/C7 -> U2C/D -> U9A -> MR_ALL -> U4,U5,U6:14)
-    {
-      id: 'tr-mr-all',
-      d: 'M 942 542 L 942 478 L 520 478 L 520 400 M 710 478 L 710 400 M 900 478 L 900 400',
-      signal: signals.mrAll,
-      net: 'MR_ALL (Master Reset Bus)',
-      detail: 'U9:3 (74HC32 1Y) → U4:14, U5:14, U6:14 (active-HIGH reset to 000)',
-      width: 2.5,
-    },
-    // Boundary /PL_ALL (U7D -> D2/C8 -> U2E -> U4,U5,U6:11)
-    {
-      id: 'tr-pl-all',
-      d: 'M 280 422 L 280 406 L 478 406 L 478 486 L 972 486 L 972 400 M 782 486 L 782 400 M 592 486 L 592 400',
-      signal: signals.plAll,
-      net: '/PL_ALL (Parallel Load 100 Bus)',
-      detail: 'U2:10 (74HC14 5Y) → U4:11, U5:11, U6:11 (active-LOW load 100)',
-      width: 2.4,
-    },
-  ];
+  const academySilk = (brand.nameEn || 'MODERN ACADEMY').trim().toUpperCase();
+  const boardHeaderSilk = `0-100 BCD UP/DOWN COUNTER · MUHAMMAD MAHRAN (TH-3) [${academySilk} — EE DEPARTMENT]`;
 
-  // 4-bit BCD bus traces: U6->U12 (Hundreds), U5->U11 (Tens), U4->U10 (Units)
-  const bcdGroups = [
-    { name: 'H', xBase: 518, bits: signals.hBits, from: 'U6', to: 'U12' },
-    { name: 'T', xBase: 708, bits: signals.tBits, from: 'U5', to: 'U11' },
-    { name: 'U', xBase: 898, bits: signals.uBits, from: 'U4', to: 'U10' },
-  ];
+  const getTrackColor = (netName: string, layer: 'F.Cu' | 'B.Cu'): string => {
+    if (!showTraces) {
+      return layer === 'F.Cu' ? '#2E5834' : '#162C19';
+    }
+    const sig = getNetSignal(netName, state, signals);
+    switch (sig) {
+      case 'HIGH':
+        return layer === 'F.Cu' ? '#EF4444' : '#B91C1C';
+      case 'LOW':
+        return layer === 'F.Cu' ? '#3B82F6' : '#1D4ED8';
+      case 'CLK':
+        return '#FACC15';
+      case 'OFF':
+      default:
+        return '#334155';
+    }
+  };
 
-  // 7-segment output traces: U12->DS1, U11->DS2, U10->DS3 through 21x 330R resistors
-  const segGroups = [
-    { name: 'DS1', xBase: 516, segs: signals.hSegs, driver: 'U12', rStart: 9 },
-    { name: 'DS2', xBase: 706, segs: signals.tSegs, driver: 'U11', rStart: 16 },
-    { name: 'DS3', xBase: 896, segs: signals.uSegs, driver: 'U10', rStart: 23 },
-  ];
+  // Dynamic calibrated millimeter tick arrays for Top (0..180mm) and Left (0..125mm) CAD rulers
+  const rulerTicks = useMemo(() => {
+    const stepMm = zoom >= 2.2 ? 1 : zoom >= 1.35 ? 2 : 5;
+    const majorStep = zoom >= 2.8 ? 5 : zoom >= 1.6 ? 10 : 20;
 
-  const segLetters = ['a', 'b', 'c', 'd', 'e', 'f', 'g'];
+    const minX = Math.floor(viewBoxGeom.vbX / stepMm) * stepMm;
+    const maxX = Math.ceil((viewBoxGeom.vbX + viewBoxGeom.vbW) / stepMm) * stepMm;
+    const topTicks: Array<{ mm: number; px: number; major: boolean; mid: boolean; inBoard: boolean; label: boolean }> = [];
+    for (let mm = minX; mm <= maxX; mm += stepMm) {
+      const px = ((mm - viewBoxGeom.vbX) / viewBoxGeom.vbW) * stageSize.w;
+      if (px < -2 || px > stageSize.w + 2) continue;
+      const inBoard = mm >= 0 && mm <= BOARD_W_MM;
+      const major = mm % majorStep === 0 || mm === 0 || mm === BOARD_W_MM;
+      const mid = !major && mm % 5 === 0;
+      const label = inBoard && (mm % majorStep === 0 || mm === BOARD_W_MM);
+      topTicks.push({ mm, px, major, mid, inBoard, label });
+    }
+
+    const minY = Math.floor(viewBoxGeom.vbY / stepMm) * stepMm;
+    const maxY = Math.ceil((viewBoxGeom.vbY + viewBoxGeom.vbH) / stepMm) * stepMm;
+    const leftTicks: Array<{ mm: number; px: number; major: boolean; mid: boolean; inBoard: boolean; label: boolean }> = [];
+    for (let mm = minY; mm <= maxY; mm += stepMm) {
+      const px = ((mm - viewBoxGeom.vbY) / viewBoxGeom.vbH) * stageSize.h;
+      if (px < -2 || px > stageSize.h + 2) continue;
+      const inBoard = mm >= 0 && mm <= BOARD_H_MM;
+      const major = mm % majorStep === 0 || mm === 0 || mm === BOARD_H_MM;
+      const mid = !major && mm % 5 === 0;
+      const label = inBoard && (mm % majorStep === 0 || mm === BOARD_H_MM);
+      leftTicks.push({ mm, px, major, mid, inBoard, label });
+    }
+
+    return { topTicks, leftTicks };
+  }, [viewBoxGeom, stageSize.w, stageSize.h, zoom]);
+
+  const cursorPx = useMemo(() => {
+    if (!cursorMm) return null;
+    return {
+      x: ((cursorMm.x - viewBoxGeom.vbX) / viewBoxGeom.vbW) * stageSize.w,
+      y: ((cursorMm.y - viewBoxGeom.vbY) / viewBoxGeom.vbH) * stageSize.h,
+    };
+  }, [cursorMm, viewBoxGeom, stageSize.w, stageSize.h]);
+
+  const isLightStage = backdrop === 'blueprint';
+
+  const backdropOptions: Array<{ id: StageBackdrop; labelEn: string; labelAr: string; swatch: string }> = [
+    { id: 'slate', labelEn: 'Studio Slate', labelAr: 'استوديو', swatch: 'bg-[#9CA3BF]' },
+    { id: 'esd', labelEn: 'ESD Mat', labelAr: 'بساط ESD', swatch: 'bg-[#172633]' },
+    { id: 'obsidian', labelEn: 'Obsidian', labelAr: 'أوبسيديان', swatch: 'bg-[#0A0D13]' },
+    { id: 'blueprint', labelEn: 'Blueprint', labelAr: 'مخطط', swatch: 'bg-[#E5E7EB]' },
+  ];
 
   return (
-    <div className="relative w-full flex flex-col">
-      {/* Main responsive PCB SVG Container */}
-      <div className="relative w-full overflow-hidden rounded-lg border border-slate-800 bg-[#080B10]">
-        <svg
-          viewBox="0 0 1160 710"
-          className="w-full h-auto block select-none"
-          role="img"
-          aria-label="Interactive 0 to 100 Up/Down Counter 2D PCB Simulator"
+    <div ref={stageOuterRef} className={`relative w-full flex flex-col ${isFullscreen ? 'h-screen bg-[#0B0E14]' : ''}`}>
+      <div
+        className={`relative w-full overflow-hidden border border-white/[0.09] bg-[#0D1119] flex flex-col ${
+          isFullscreen ? 'flex-1 rounded-none border-0' : 'rounded-[4px]'
+        }`}
+      >
+        {/* Hardware Photography Stage Header Bar */}
+        <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2 bg-[#11151E] border-b border-white/[0.08]">
+          <div className="flex flex-wrap items-center gap-2.5 text-xs text-slate-400">
+            <span className="font-display text-slate-100 font-semibold whitespace-nowrap">
+              {isAr ? 'منصة العرض الهندسي PCB' : 'Hardware Photography Stage'}
+            </span>
+            <span className="hairline-sep" aria-hidden="true" />
+            <span className="tech-ltr text-slate-300">180 × 125 mm FR-4</span>
+            <span aria-hidden="true" className="hidden sm:inline">·</span>
+            <span className="tech-ltr hidden sm:inline">{components.length} THT</span>
+
+            {/* Real-time CAD cursor coordinate readout */}
+            {showRulers && (
+              <>
+                <span className="hairline-sep hidden md:inline-block" aria-hidden="true" />
+                <span
+                  dir="ltr"
+                  className="hidden md:inline-flex items-center gap-1.5 font-mono text-[11px] tabular-nums text-slate-300"
+                >
+                  <span className="text-slate-500">X:</span>
+                  <span className="w-[50px] text-right text-amber-300">
+                    {cursorMm ? `${cursorMm.x.toFixed(1)}` : '—'}
+                  </span>
+                  <span className="text-slate-500">mm</span>
+                  <span className="text-slate-600 mx-0.5">·</span>
+                  <span className="text-slate-500">Y:</span>
+                  <span className="w-[46px] text-right text-amber-300">
+                    {cursorMm ? `${cursorMm.y.toFixed(1)}` : '—'}
+                  </span>
+                  <span className="text-slate-500">mm</span>
+                </span>
+              </>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            {spotlightSet.size > 0 && (
+              <div className="flex items-center gap-2 type-micro text-amber-300 border-e border-white/[0.08] pe-2.5">
+                <span className="truncate max-w-[180px] tech-ltr">
+                  {spotlightLabel || Array.from(spotlightSet).slice(0, 3).join(', ')}
+                </span>
+                {onClearSpotlight && (
+                  <button
+                    type="button"
+                    onClick={onClearSpotlight}
+                    className="text-slate-400 hover:text-slate-100 underline underline-offset-2 cursor-pointer whitespace-nowrap"
+                  >
+                    {isAr ? 'مسح' : 'Clear'}
+                  </button>
+                )}
+              </div>
+            )}
+
+            {/* Toggleable CAD Millimeter Rulers button */}
+            <button
+              type="button"
+              onClick={() => setShowRulers((v) => !v)}
+              aria-pressed={showRulers}
+              className={`type-control inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[2px] border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                showRulers
+                  ? 'bg-[#1D2432] text-amber-300 border-amber-500/40'
+                  : 'bg-[#0A0D14] text-slate-400 border-white/[0.08] hover:text-slate-200'
+              }`}
+            >
+              <Ruler className="w-3 h-3 shrink-0" />
+              <span>{isAr ? 'مساطر CAD' : 'Rulers'}</span>
+            </button>
+
+            {/* Reference Designator Labels toggle */}
+            <button
+              type="button"
+              onClick={handleToggleLabels}
+              aria-pressed={showLabels}
+              className={`type-control px-2.5 py-1 rounded-[2px] border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                showLabels
+                  ? 'bg-[#1D2432] text-amber-300 border-amber-500/40'
+                  : 'bg-[#0A0D14] text-slate-400 border-white/[0.08] hover:text-slate-200'
+              }`}
+            >
+              {isAr ? (showLabels ? 'الرموز: ظاهرة' : 'الرموز') : showLabels ? 'Labels: ON' : 'Labels'}
+            </button>
+
+            <span className="hairline-sep hidden sm:inline-block" aria-hidden="true" />
+
+            {/* 4 Curated Studio Surface Backdrop Switcher */}
+            <div
+              role="group"
+              aria-label={isAr ? 'خلفيات الاستوديو' : 'Studio surface backdrops'}
+              className="inline-flex rounded-[2px] bg-[#080B10] border border-white/[0.08] p-[2px]"
+            >
+              {backdropOptions.map((opt) => {
+                const active = backdrop === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setBackdrop(opt.id)}
+                    className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-[1px] font-mono text-[11px] transition-colors whitespace-nowrap cursor-pointer ${
+                      active
+                        ? 'bg-[#252B37] text-slate-100 font-medium'
+                        : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    <span
+                      aria-hidden="true"
+                      className={`w-2 h-2 rounded-[1px] border border-white/20 shrink-0 ${opt.swatch}`}
+                    />
+                    <span>{isAr ? opt.labelAr : opt.labelEn}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+
+        {/* Precision CAD Stage Body: Optional Top & Left Calibrated Rulers + Interactive SVG Viewport */}
+        <div
+          dir="ltr"
+          className={`relative grid w-full ${
+            showRulers ? 'grid-cols-[26px_1fr] grid-rows-[22px_1fr]' : 'grid-cols-1 grid-rows-1'
+          } ${isFullscreen ? 'flex-1 min-h-0' : 'h-[clamp(370px,53vh,620px)]'}`}
         >
-          <defs>
-            {/* Dark green FR-4 solder mask gradient */}
-            <linearGradient id="pcbBoardGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-              <stop offset="0%" stopColor="#0E472B" />
-              <stop offset="50%" stopColor="#0B3B24" />
-              <stop offset="100%" stopColor="#082E1C" />
-            </linearGradient>
+          {/* Corner Origin Plate (mm) */}
+          {showRulers && (
+            <div
+              className={`flex items-center justify-center font-mono text-[8.5px] tracking-wider border-b border-r select-none ${
+                isLightStage
+                  ? 'bg-[#E5E7EB] text-slate-600 border-slate-300'
+                  : 'bg-[#0C1017] text-slate-500 border-white/[0.08]'
+              }`}
+            >
+              mm
+            </div>
+          )}
 
-            {/* Subtle copper pour diagonal texture */}
-            <pattern id="fr4Weave" width="12" height="12" patternUnits="userSpaceOnUse">
-              <path d="M 0 6 L 12 6 M 6 0 L 6 12" stroke="rgba(255,255,255,0.022)" strokeWidth="0.6" />
-            </pattern>
+          {/* Top Horizontal Calibrated Millimeter Ruler (0 mm -> 180 mm) */}
+          {showRulers && (
+            <div
+              className={`relative overflow-hidden border-b select-none ${
+                isLightStage
+                  ? 'bg-[#ECEEF2] border-slate-300'
+                  : 'bg-[#0E121B] border-white/[0.08]'
+              }`}
+            >
+              <svg width={stageSize.w} height={22} className="block w-full h-full">
+                {rulerTicks.topTicks.map((t) => (
+                  <g key={`tx-${t.mm}`}>
+                    <line
+                      x1={t.px}
+                      y1={t.major ? 10 : t.mid ? 14 : 17}
+                      x2={t.px}
+                      y2={22}
+                      stroke={
+                        t.inBoard
+                          ? isLightStage
+                            ? t.major
+                              ? '#334155'
+                              : '#94A3B8'
+                            : t.major
+                              ? '#94A3B8'
+                              : '#475569'
+                          : isLightStage
+                            ? '#CBD5E1'
+                            : '#1E293B'
+                      }
+                      strokeWidth={t.major ? 0.9 : 0.65}
+                    />
+                    {t.label && (
+                      <text
+                        x={t.px + 2.5}
+                        y={9}
+                        fill={isLightStage ? '#334155' : '#94A3B8'}
+                        fontSize={8.5}
+                        fontFamily="IBM Plex Mono, monospace"
+                      >
+                        {t.mm}
+                      </text>
+                    )}
+                  </g>
+                ))}
 
-            {/* 7-segment LED glow filters */}
-            <filter id="segGlowRed" x="-40%" y="-40%" width="180%" height="180%">
-              <feGaussianBlur stdDeviation="3.2" result="blur" />
-              <feMerge>
-                <feMergeNode in="blur" />
-                <feMergeNode in="SourceGraphic" />
-              </feMerge>
-            </filter>
-            <filter id="segGlowGreen" x="-40%" y="-40%" width="180%" height="180%">
-              <feGaussianBlur stdDeviation="3.2" result="blur" />
-              <feMerge>
-                <feMergeNode in="blur" />
-                <feMergeNode in="SourceGraphic" />
-              </feMerge>
-            </filter>
-            <filter id="ledBlur" x="-80%" y="-80%" width="260%" height="260%">
-              <feGaussianBlur stdDeviation="5" />
-            </filter>
-            <filter id="traceGlow" x="-20%" y="-20%" width="140%" height="140%">
-              <feGaussianBlur stdDeviation="2.2" result="glow" />
-              <feMerge>
-                <feMergeNode in="glow" />
-                <feMergeNode in="SourceGraphic" />
-              </feMerge>
-            </filter>
-          </defs>
+                {/* Dynamic amber cursor tracking needle */}
+                {cursorPx && cursorPx.x >= 0 && cursorPx.x <= stageSize.w && (
+                  <g>
+                    <line x1={cursorPx.x} y1={0} x2={cursorPx.x} y2={22} stroke="#F59E0B" strokeWidth={1.1} />
+                    <polygon
+                      points={`${cursorPx.x - 3},0 ${cursorPx.x + 3},0 ${cursorPx.x},4`}
+                      fill="#F59E0B"
+                    />
+                  </g>
+                )}
+              </svg>
+            </div>
+          )}
 
-          {/* Outer PCB drop shadow */}
-          <rect x={22} y={22} width={1126} height={676} rx={12} fill="rgba(0,0,0,0.65)" />
+          {/* Left Vertical Calibrated Millimeter Ruler (0 mm -> 125 mm) */}
+          {showRulers && (
+            <div
+              className={`relative overflow-hidden border-r select-none ${
+                isLightStage
+                  ? 'bg-[#ECEEF2] border-slate-300'
+                  : 'bg-[#0E121B] border-white/[0.08]'
+              }`}
+            >
+              <svg width={26} height={stageSize.h} className="block w-full h-full">
+                {rulerTicks.leftTicks.map((t) => (
+                  <g key={`ty-${t.mm}`}>
+                    <line
+                      x1={t.major ? 14 : t.mid ? 18 : 21}
+                      y1={t.px}
+                      x2={26}
+                      y2={t.px}
+                      stroke={
+                        t.inBoard
+                          ? isLightStage
+                            ? t.major
+                              ? '#334155'
+                              : '#94A3B8'
+                            : t.major
+                              ? '#94A3B8'
+                              : '#475569'
+                          : isLightStage
+                            ? '#CBD5E1'
+                            : '#1E293B'
+                      }
+                      strokeWidth={t.major ? 0.9 : 0.65}
+                    />
+                    {t.label && (
+                      <text
+                        x={11.5}
+                        y={t.px + 2.5}
+                        textAnchor="end"
+                        fill={isLightStage ? '#334155' : '#94A3B8'}
+                        fontSize={8}
+                        fontFamily="IBM Plex Mono, monospace"
+                      >
+                        {t.mm}
+                      </text>
+                    )}
+                  </g>
+                ))}
 
-          {/* Main FR-4 PCB substrate */}
-          <rect
-            x={16}
-            y={16}
-            width={1128}
-            height={678}
-            rx={12}
-            fill="url(#pcbBoardGrad)"
-            stroke="#1E6B45"
-            strokeWidth={2}
-          />
-          <rect x={16} y={16} width={1128} height={678} rx={12} fill="url(#fr4Weave)" />
+                {/* Dynamic amber cursor tracking needle */}
+                {cursorPx && cursorPx.y >= 0 && cursorPx.y <= stageSize.h && (
+                  <g>
+                    <line x1={0} y1={cursorPx.y} x2={26} y2={cursorPx.y} stroke="#F59E0B" strokeWidth={1.1} />
+                    <polygon
+                      points={`0,${cursorPx.y - 3} 0,${cursorPx.y + 3} 4,${cursorPx.y}`}
+                      fill="#F59E0B"
+                    />
+                  </g>
+                )}
+              </svg>
+            </div>
+          )}
 
-          {/* White silkscreen board perimeter */}
-          <rect
-            x={26}
-            y={26}
-            width={1108}
-            height={658}
-            rx={8}
-            fill="none"
-            stroke="rgba(241,245,249,0.32)"
-            strokeWidth={1.1}
-          />
+          {/* Main Interactive 180x125mm Photorealistic PCB Viewport */}
+          <div
+            ref={viewportRef}
+            onPointerDown={handleStagePointerDown}
+            onPointerMove={handleStagePointerMove}
+            onPointerUp={handleStagePointerUp}
+            onPointerCancel={handleStagePointerUp}
+            onPointerLeave={() => {
+              setCursorMm(null);
+              setIsPanning(false);
+            }}
+            className={`relative w-full h-full overflow-hidden select-none touch-none ${
+              zoom > 1.001 ? (isPanning ? 'cursor-grabbing' : 'cursor-grab') : 'cursor-crosshair'
+            }`}
+          >
+            <svg
+              direction="ltr"
+              viewBox={`${viewBoxGeom.vbX} ${viewBoxGeom.vbY} ${viewBoxGeom.vbW} ${viewBoxGeom.vbH}`}
+              preserveAspectRatio="none"
+              className="w-full h-full block select-none"
+              role="img"
+              aria-label="Photorealistic 2D Top-Down 0 to 100 Up/Down Counter PCB Simulator"
+            >
+              <defs>
+                {/* 1. KiCad Studio Slate (Default): Cool slate-lavender #C4C9DF -> #7A8099 */}
+                <linearGradient id="studioSlateGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+                  <stop offset="0%" stopColor="#C4C9DF" />
+                  <stop offset="52%" stopColor="#9FA5BE" />
+                  <stop offset="100%" stopColor="#7A8099" />
+                </linearGradient>
 
-          {/* 4 Corner M3 Brass/ENIG Mounting Holes */}
-          {[
-            [44, 44],
-            [1116, 44],
-            [44, 666],
-            [1116, 666],
-          ].map(([cx, cy], i) => (
-            <g key={i}>
-              <circle cx={cx} cy={cy} r={13} fill="#C9A227" stroke="#856511" strokeWidth={1.2} />
-              <circle cx={cx} cy={cy} r={7.5} fill="#080B10" stroke="#57420B" strokeWidth={1} />
-            </g>
-          ))}
+                {/* 2. ESD Anti-Static Lab Mat: Matte slate-teal #111922 + 10mm grid + soft vignette */}
+                <pattern id="esdGrid10mm" width="10" height="10" patternUnits="userSpaceOnUse">
+                  <path
+                    d="M 10 0 L 0 0 0 10"
+                    fill="none"
+                    stroke="#A5C4D4"
+                    strokeWidth="0.16"
+                    strokeOpacity="0.08"
+                  />
+                </pattern>
+                <pattern id="esdGrid50mm" width="50" height="50" patternUnits="userSpaceOnUse">
+                  <path
+                    d="M 50 0 L 0 0 0 50"
+                    fill="none"
+                    stroke="#A5C4D4"
+                    strokeWidth="0.24"
+                    strokeOpacity="0.13"
+                  />
+                  {/* Major 50mm crosshair marker */}
+                  <line x1="-1.4" y1="0" x2="1.4" y2="0" stroke="#CBD5E1" strokeWidth="0.26" strokeOpacity="0.22" />
+                  <line x1="0" y1="-1.4" x2="0" y2="1.4" stroke="#CBD5E1" strokeWidth="0.26" strokeOpacity="0.22" />
+                </pattern>
+                <radialGradient id="esdOverheadVignette" cx="50%" cy="48%" r="65%">
+                  <stop offset="0%" stopColor="rgba(34, 52, 68, 0.28)" />
+                  <stop offset="68%" stopColor="rgba(17, 25, 34, 0.05)" />
+                  <stop offset="100%" stopColor="rgba(4, 7, 11, 0.62)" />
+                </radialGradient>
 
-          {/* PCB Silkscreen Title & Zone Dividers */}
+                {/* 3. Anodized Obsidian Showcase: #0A0D13 + radial overhead softbox highlight behind PCB */}
+                <radialGradient id="obsidianSoftbox" cx="50%" cy="50%" r="54%">
+                  <stop offset="0%" stopColor="#212838" />
+                  <stop offset="46%" stopColor="#121620" />
+                  <stop offset="100%" stopColor="#0A0D13" />
+                </radialGradient>
+
+                {/* 4. Architectural Blueprint Sheet: Off-white technical vellum #F3F4F6 + fine mm grid */}
+                <pattern id="bpGrid2mm" width="2" height="2" patternUnits="userSpaceOnUse">
+                  <path
+                    d="M 2 0 L 0 0 0 2"
+                    fill="none"
+                    stroke="#94A3B8"
+                    strokeWidth="0.07"
+                    strokeOpacity="0.24"
+                  />
+                </pattern>
+                <pattern id="bpGrid10mm" width="10" height="10" patternUnits="userSpaceOnUse">
+                  <rect width="10" height="10" fill="url(#bpGrid2mm)" />
+                  <path
+                    d="M 10 0 L 0 0 0 10"
+                    fill="none"
+                    stroke="#64748B"
+                    strokeWidth="0.16"
+                    strokeOpacity="0.32"
+                  />
+                </pattern>
+
+                {/* Authentic matte dark forest-green KiCad FR-4 solder mask */}
+                <linearGradient id="fr4MaskGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stopColor="#234328" />
+                  <stop offset="55%" stopColor="#1D3821" />
+                  <stop offset="100%" stopColor="#162D1A" />
+                </linearGradient>
+
+                {/* Metallic ENIG gold pad gradient */}
+                <radialGradient id="goldPadGrad" cx="38%" cy="35%" r="65%">
+                  <stop offset="0%" stopColor="#FDE047" />
+                  <stop offset="55%" stopColor="#EAB308" />
+                  <stop offset="100%" stopColor="#A16207" />
+                </radialGradient>
+
+                {/* DIP IC matte charcoal epoxy body */}
+                <linearGradient id="icBodyGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+                  <stop offset="0%" stopColor="#4A4E57" />
+                  <stop offset="45%" stopColor="#3C4048" />
+                  <stop offset="100%" stopColor="#2D3036" />
+                </linearGradient>
+
+                {/* Metallic tinned IC pin gradient */}
+                <linearGradient id="silverPinGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+                  <stop offset="0%" stopColor="#94A3B8" />
+                  <stop offset="45%" stopColor="#F1F5F9" />
+                  <stop offset="100%" stopColor="#94A3B8" />
+                </linearGradient>
+
+                {/* Cylindrical 1/4W beige/tan carbon-film resistor shading */}
+                <linearGradient id="resBodyGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+                  <stop offset="0%" stopColor="#F2E0B6" />
+                  <stop offset="32%" stopColor="#E1C78E" />
+                  <stop offset="72%" stopColor="#C19E62" />
+                  <stop offset="100%" stopColor="#8E6E3B" />
+                </linearGradient>
+
+                {/* Ceramic disc capacitor & polyfuse terracotta dome */}
+                <radialGradient id="cerCapGrad" cx="35%" cy="30%" r="68%">
+                  <stop offset="0%" stopColor="#DF8649" />
+                  <stop offset="48%" stopColor="#A8501F" />
+                  <stop offset="100%" stopColor="#66290B" />
+                </radialGradient>
+
+                {/* Electrolytic aluminum top disc */}
+                <radialGradient id="elecTopGrad" cx="35%" cy="32%" r="70%">
+                  <stop offset="0%" stopColor="#FFFFFF" />
+                  <stop offset="55%" stopColor="#CBD5E1" />
+                  <stop offset="100%" stopColor="#94A3B8" />
+                </radialGradient>
+
+                {/* Brushed white-silver switch / tactile button housing */}
+                <linearGradient id="metalHousingGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stopColor="#F8FAFC" />
+                  <stop offset="55%" stopColor="#E2E8F0" />
+                  <stop offset="100%" stopColor="#CBD5E1" />
+                </linearGradient>
+
+                {/* Tactile plunger gradient */}
+                <radialGradient id="plungerGrad" cx="35%" cy="30%" r="68%">
+                  <stop offset="0%" stopColor="#475569" />
+                  <stop offset="55%" stopColor="#1E242C" />
+                  <stop offset="100%" stopColor="#0D1015" />
+                </radialGradient>
+
+                {/* DO-41 black epoxy diode cylinder */}
+                <linearGradient id="diodeBlackGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+                  <stop offset="0%" stopColor="#525A66" />
+                  <stop offset="32%" stopColor="#262A33" />
+                  <stop offset="100%" stopColor="#0E1015" />
+                </linearGradient>
+
+                {/* DO-35 translucent glass signal diode */}
+                <linearGradient id="diodeGlassGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+                  <stop offset="0%" stopColor="#0EA5E9" />
+                  <stop offset="40%" stopColor="#7DD3FC" />
+                  <stop offset="72%" stopColor="#0284C7" />
+                  <stop offset="100%" stopColor="#0369A1" />
+                </linearGradient>
+
+                {/* 5mm Domed LED gradients (ON & OFF) */}
+                <radialGradient id="ledGreenOn" cx="35%" cy="32%" r="65%">
+                  <stop offset="0%" stopColor="#86EFAC" />
+                  <stop offset="45%" stopColor="#22C55E" />
+                  <stop offset="100%" stopColor="#15803D" />
+                </radialGradient>
+                <radialGradient id="ledGreenOff" cx="35%" cy="32%" r="65%">
+                  <stop offset="0%" stopColor="#2E6B42" />
+                  <stop offset="60%" stopColor="#1A4528" />
+                  <stop offset="100%" stopColor="#0E2917" />
+                </radialGradient>
+
+                <radialGradient id="ledYellowOn" cx="35%" cy="32%" r="65%">
+                  <stop offset="0%" stopColor="#FEF9C3" />
+                  <stop offset="45%" stopColor="#FACC15" />
+                  <stop offset="100%" stopColor="#CA8A04" />
+                </radialGradient>
+                <radialGradient id="ledYellowOff" cx="35%" cy="32%" r="65%">
+                  <stop offset="0%" stopColor="#8A7624" />
+                  <stop offset="60%" stopColor="#5C4D15" />
+                  <stop offset="100%" stopColor="#3B310B" />
+                </radialGradient>
+
+                <radialGradient id="ledBlueOn" cx="35%" cy="32%" r="65%">
+                  <stop offset="0%" stopColor="#93C5FD" />
+                  <stop offset="45%" stopColor="#2563EB" />
+                  <stop offset="100%" stopColor="#1D4ED8" />
+                </radialGradient>
+                <radialGradient id="ledBlueOff" cx="35%" cy="32%" r="65%">
+                  <stop offset="0%" stopColor="#2B468A" />
+                  <stop offset="60%" stopColor="#1B2E63" />
+                  <stop offset="100%" stopColor="#0F1C3F" />
+                </radialGradient>
+
+                <radialGradient id="ledRedOn" cx="35%" cy="32%" r="65%">
+                  <stop offset="0%" stopColor="#FCA5A5" />
+                  <stop offset="45%" stopColor="#EF4444" />
+                  <stop offset="100%" stopColor="#B91C1C" />
+                </radialGradient>
+                <radialGradient id="ledRedOff" cx="35%" cy="32%" r="65%">
+                  <stop offset="0%" stopColor="#852929" />
+                  <stop offset="60%" stopColor="#5C1818" />
+                  <stop offset="100%" stopColor="#3A0D0D" />
+                </radialGradient>
+
+                {/* Filters for optical realism */}
+                <filter id="boardShadow" x="-12%" y="-12%" width="124%" height="128%">
+                  <feDropShadow
+                    dx="0"
+                    dy={backdrop === 'blueprint' ? '1.2' : '2.2'}
+                    stdDeviation={backdrop === 'blueprint' ? '1.6' : '3.0'}
+                    floodColor="#05080F"
+                    floodOpacity={backdrop === 'blueprint' ? '0.24' : backdrop === 'obsidian' ? '0.68' : '0.42'}
+                  />
+                </filter>
+                <filter id="segGlowRed" x="-45%" y="-45%" width="190%" height="190%">
+                  <feGaussianBlur stdDeviation="0.45" result="blur" />
+                  <feMerge>
+                    <feMergeNode in="blur" />
+                    <feMergeNode in="SourceGraphic" />
+                  </feMerge>
+                </filter>
+                <filter id="segGlowGreen" x="-45%" y="-45%" width="190%" height="190%">
+                  <feGaussianBlur stdDeviation="0.45" result="blur" />
+                  <feMerge>
+                    <feMergeNode in="blur" />
+                    <feMergeNode in="SourceGraphic" />
+                  </feMerge>
+                </filter>
+                <filter id="ledGlow" x="-80%" y="-80%" width="260%" height="260%">
+                  <feGaussianBlur stdDeviation="1.35" />
+                </filter>
+                <filter id="traceGlow" x="-15%" y="-15%" width="130%" height="130%">
+                  <feGaussianBlur stdDeviation="0.4" result="g" />
+                  <feMerge>
+                    <feMergeNode in="g" />
+                    <feMergeNode in="SourceGraphic" />
+                  </feMerge>
+                </filter>
+              </defs>
+
+              {/* ==================== 4 CURATED STUDIO SURFACE BACKDROPS ==================== */}
+              {backdrop === 'slate' && (
+                <rect
+                  x={viewBoxGeom.vbX - 40}
+                  y={viewBoxGeom.vbY - 40}
+                  width={viewBoxGeom.vbW + 80}
+                  height={viewBoxGeom.vbH + 80}
+                  fill="url(#studioSlateGrad)"
+                />
+              )}
+
+              {backdrop === 'esd' && (
+                <g>
+                  <rect
+                    x={viewBoxGeom.vbX - 40}
+                    y={viewBoxGeom.vbY - 40}
+                    width={viewBoxGeom.vbW + 80}
+                    height={viewBoxGeom.vbH + 80}
+                    fill="#111922"
+                  />
+                  <rect
+                    x={viewBoxGeom.vbX - 40}
+                    y={viewBoxGeom.vbY - 40}
+                    width={viewBoxGeom.vbW + 80}
+                    height={viewBoxGeom.vbH + 80}
+                    fill="url(#esdGrid10mm)"
+                  />
+                  <rect
+                    x={viewBoxGeom.vbX - 40}
+                    y={viewBoxGeom.vbY - 40}
+                    width={viewBoxGeom.vbW + 80}
+                    height={viewBoxGeom.vbH + 80}
+                    fill="url(#esdGrid50mm)"
+                  />
+                  <rect
+                    x={viewBoxGeom.vbX - 40}
+                    y={viewBoxGeom.vbY - 40}
+                    width={viewBoxGeom.vbW + 80}
+                    height={viewBoxGeom.vbH + 80}
+                    fill="url(#esdOverheadVignette)"
+                  />
+                </g>
+              )}
+
+              {backdrop === 'obsidian' && (
+                <g>
+                  <rect
+                    x={viewBoxGeom.vbX - 40}
+                    y={viewBoxGeom.vbY - 40}
+                    width={viewBoxGeom.vbW + 80}
+                    height={viewBoxGeom.vbH + 80}
+                    fill="#0A0D13"
+                  />
+                  <ellipse cx={BOARD_W_MM / 2} cy={BOARD_H_MM / 2} rx={126} ry={90} fill="url(#obsidianSoftbox)" />
+                </g>
+              )}
+
+              {backdrop === 'blueprint' && (
+                <g>
+                  <rect
+                    x={viewBoxGeom.vbX - 40}
+                    y={viewBoxGeom.vbY - 40}
+                    width={viewBoxGeom.vbW + 80}
+                    height={viewBoxGeom.vbH + 80}
+                    fill="#F3F4F6"
+                  />
+                  <rect
+                    x={viewBoxGeom.vbX - 40}
+                    y={viewBoxGeom.vbY - 40}
+                    width={viewBoxGeom.vbW + 80}
+                    height={viewBoxGeom.vbH + 80}
+                    fill="url(#bpGrid10mm)"
+                  />
+                  {/* Architectural dimension callouts around 180 x 125 mm PCB perimeter */}
+                  <g stroke="#334155" strokeWidth={0.22} fill="#334155">
+                    {/* Horizontal 180.0 mm dimension line above board */}
+                    <line x1={0} y1={-1.5} x2={0} y2={-6.2} strokeDasharray="0.8 0.6" />
+                    <line x1={BOARD_W_MM} y1={-1.5} x2={BOARD_W_MM} y2={-6.2} strokeDasharray="0.8 0.6" />
+                    <line x1={0} y1={-4.6} x2={75} y2={-4.6} />
+                    <line x1={105} y1={-4.6} x2={BOARD_W_MM} y2={-4.6} />
+                    <line x1={-0.7} y1={-3.9} x2={0.7} y2={-5.3} strokeWidth={0.32} />
+                    <line x1={BOARD_W_MM - 0.7} y1={-3.9} x2={BOARD_W_MM + 0.7} y2={-5.3} strokeWidth={0.32} />
+                    <text
+                      x={BOARD_W_MM / 2}
+                      y={-3.85}
+                      textAnchor="middle"
+                      stroke="none"
+                      fontSize={2.45}
+                      fontFamily="IBM Plex Mono, monospace"
+                      fontWeight={600}
+                    >
+                      180.0 mm
+                    </text>
+
+                    {/* Vertical 125.0 mm dimension line to the right of board */}
+                    <line x1={BOARD_W_MM + 1.5} y1={0} x2={BOARD_W_MM + 6.8} y2={0} strokeDasharray="0.8 0.6" />
+                    <line
+                      x1={BOARD_W_MM + 1.5}
+                      y1={BOARD_H_MM}
+                      x2={BOARD_W_MM + 6.8}
+                      y2={BOARD_H_MM}
+                      strokeDasharray="0.8 0.6"
+                    />
+                    <line x1={BOARD_W_MM + 5.2} y1={0} x2={BOARD_W_MM + 5.2} y2={50} />
+                    <line x1={BOARD_W_MM + 5.2} y1={75} x2={BOARD_W_MM + 5.2} y2={BOARD_H_MM} />
+                    <line x1={BOARD_W_MM + 4.5} y1={0.7} x2={BOARD_W_MM + 5.9} y2={-0.7} strokeWidth={0.32} />
+                    <line
+                      x1={BOARD_W_MM + 4.5}
+                      y1={BOARD_H_MM + 0.7}
+                      x2={BOARD_W_MM + 5.9}
+                      y2={BOARD_H_MM - 0.7}
+                      strokeWidth={0.32}
+                    />
+                    <text
+                      x={BOARD_W_MM + 6.0}
+                      y={BOARD_H_MM / 2}
+                      textAnchor="middle"
+                      stroke="none"
+                      fontSize={2.45}
+                      fontFamily="IBM Plex Mono, monospace"
+                      fontWeight={600}
+                      transform={`rotate(90 ${BOARD_W_MM + 6.0} ${BOARD_H_MM / 2})`}
+                    >
+                      125.0 mm
+                    </text>
+
+                    {/* Bottom technical title block note */}
+                    <text
+                      x={0}
+                      y={BOARD_H_MM + 5.6}
+                      stroke="none"
+                      fill="#475569"
+                      fontSize={2.1}
+                      fontFamily="IBM Plex Mono, monospace"
+                    >
+                      DWG: 0-100 BCD UP/DOWN COUNTER · REV 2.4 · 1.6mm FR-4 2-LAYER · 1 OZ CU · ENIG
+                    </text>
+                  </g>
+                </g>
+              )}
+
+              {/* ==================== 180x125mm FR-4 PCB SUBSTRATE ==================== */}
+              <g filter="url(#boardShadow)">
+            <rect
+              x={0}
+              y={0}
+              width={BOARD_W_MM}
+              height={BOARD_H_MM}
+              rx={0.5}
+              fill="url(#fr4MaskGrad)"
+            />
+            {/* Crisp FR-4 milled edge lighting */}
+            <path
+              d={`M 0.25 ${BOARD_H_MM - 0.25} L 0.25 0.25 L ${BOARD_W_MM - 0.25} 0.25`}
+              fill="none"
+              stroke="rgba(134, 189, 141, 0.28)"
+              strokeWidth={0.35}
+            />
+            <path
+              d={`M ${BOARD_W_MM - 0.25} 0.25 L ${BOARD_W_MM - 0.25} ${BOARD_H_MM - 0.25} L 0.25 ${BOARD_H_MM - 0.25}`}
+              fill="none"
+              stroke="rgba(7, 15, 9, 0.55)"
+              strokeWidth={0.45}
+            />
+          </g>
+
+          {/* Top-Center White Silkscreen Inscription (matches KiCad render verbatim) */}
           <text
-            x={72}
-            y={46}
-            fill="rgba(241,245,249,0.85)"
-            fontSize={11}
+            x={BOARD_W_MM / 2}
+            y={5.1}
+            textAnchor="middle"
+            fill="#F1F5F9"
+            fontSize={2.15}
             fontFamily="IBM Plex Mono, monospace"
             fontWeight={600}
             letterSpacing="0.06em"
+            opacity={0.94}
           >
-            0–100 SYNCHRONOUS BCD UP/DOWN COUNTER · 5V CMOS · DISCRETE 74HC LOGIC
-          </text>
-          <text
-            x={1088}
-            y={46}
-            textAnchor="end"
-            fill="rgba(241,245,249,0.5)"
-            fontSize={9.5}
-            fontFamily="IBM Plex Mono, monospace"
-          >
-            180×125MM · FR-4 1.6MM · REV B
+            {boardHeaderSilk}
           </text>
 
-          {/* Silkscreen Functional Stage Boxes */}
-          {/* Stage 1: Power Supply */}
-          <rect x={38} y={58} width={250} height={172} rx={4} fill="none" stroke="rgba(241,245,249,0.18)" strokeWidth={1} />
-          <text x={48} y={73} fill="rgba(241,245,249,0.65)" fontSize={9} fontFamily="IBM Plex Mono, monospace" fontWeight={600}>
-            STAGE 1: 5V DC POWER SUPPLY
-          </text>
+          {/* 4 Corner M3 Gold ENIG Mounting Holes */}
+          {MOUNTING_HOLES.map(([hx, hy], idx) => (
+            <g key={idx}>
+              <circle cx={hx} cy={hy} r={3.05} fill="url(#goldPadGrad)" stroke="#854D0E" strokeWidth={0.18} />
+              <circle
+                cx={hx}
+                cy={hy}
+                r={1.62}
+                fill={
+                  backdrop === 'slate'
+                    ? '#999FB8'
+                    : backdrop === 'blueprint'
+                      ? '#E5E7EB'
+                      : backdrop === 'esd'
+                        ? '#111922'
+                        : '#0D1119'
+                }
+                stroke="#713F12"
+                strokeWidth={0.16}
+              />
+            </g>
+          ))}
 
-          {/* Stage 2: Clock & Mode Control */}
-          <rect x={38} y={244} width={416} height={420} rx={4} fill="none" stroke="rgba(241,245,249,0.18)" strokeWidth={1} />
-          <text x={48} y={260} fill="rgba(241,245,249,0.65)" fontSize={9} fontFamily="IBM Plex Mono, monospace" fontWeight={600}>
-            STAGE 2: NE555 CLOCK · SCHMITT DEBOUNCE · 74HC157 MUX
-          </text>
-
-          {/* Stage 4: Display & Drivers */}
-          <rect x={470} y={58} width={640} height={292} rx={4} fill="none" stroke="rgba(241,245,249,0.18)" strokeWidth={1} />
-          <text x={482} y={73} fill="rgba(241,245,249,0.65)" fontSize={9} fontFamily="IBM Plex Mono, monospace" fontWeight={600}>
-            STAGE 4: 3× COMMON-CATHODE 7-SEG · 21× 330Ω · 74HC4511 DRIVERS
-          </text>
-
-          {/* Stage 3: Counter Core & 0-100 Boundary Logic */}
-          <rect x={470} y={362} width={640} height={302} rx={4} fill="none" stroke="rgba(241,245,249,0.18)" strokeWidth={1} />
-          <text x={482} y={377} fill="rgba(241,245,249,0.65)" fontSize={9} fontFamily="IBM Plex Mono, monospace" fontWeight={600}>
-            STAGE 3: 3× 74HC192 BCD COUNTERS · DIRECTION &amp; 0–100 BOUNDARY GATES
-          </text>
-
-          {/* ==================== COPPER TRACES LAYER ==================== */}
+          {/* ==================== REAL 2-LAYER ROUTED COPPER TRACES ==================== */}
           <g strokeLinecap="round" strokeLinejoin="round" fill="none">
-            {traces.map((tr) => {
-              const stroke = getTraceStroke(tr.signal, showTraces);
-              const isClkActive = showTraces && tr.signal === 'CLK';
-              const isHighActive = showTraces && tr.signal === 'HIGH';
+            {/* B.Cu (Bottom Layer Traces) */}
+            {groupedTracks.bcu.map((tr) => {
+              const stroke = getTrackColor(tr.netName, 'B.Cu');
+              const sig = getNetSignal(tr.netName, state, signals);
+              const isHovered = hoveredNet === tr.netName;
+              const isClk = showTraces && sig === 'CLK';
               return (
                 <g
-                  key={tr.id}
+                  key={`bcu-${tr.netName}`}
                   className="cursor-crosshair"
-                  onMouseEnter={() =>
+                  onMouseEnter={() => {
+                    setHoveredNet(tr.netName);
                     setProbe({
-                      net: tr.net,
-                      signal: tr.signal,
-                      detail: tr.detail,
-                    })
-                  }
-                  onMouseLeave={() => setProbe(null)}
+                      net: `${tr.netName} (B.Cu)`,
+                      signal: sig,
+                      detail: getNetDetail(tr.netName, state),
+                    });
+                  }}
+                  onMouseLeave={() => {
+                    setHoveredNet(null);
+                    setProbe(null);
+                  }}
                 >
-                  {/* Wider invisible hit target for easy probing */}
-                  <path d={tr.d} stroke="transparent" strokeWidth={10} />
-                  {/* Visible copper / live logic trace */}
+                  <path d={tr.d} stroke="transparent" strokeWidth={1.3} />
                   <path
                     d={tr.d}
-                    stroke={stroke}
-                    strokeWidth={tr.width ?? 2.3}
-                    filter={isClkActive || isHighActive ? 'url(#traceGlow)' : undefined}
-                    className={isClkActive ? 'trace-clk-pulse' : undefined}
+                    stroke={isHovered ? '#F59E0B' : stroke}
+                    strokeWidth={isHovered ? tr.width + 0.22 : tr.width + 0.06}
+                    opacity={showTraces ? 0.62 : 0.48}
+                    className={isClk ? 'trace-clk-pulse' : undefined}
                   />
                 </g>
               );
             })}
 
-            {/* BCD 4-bit buses from 74HC192 (U6, U5, U4) up to 74HC4511 (U12, U11, U10) */}
-            {bcdGroups.map((grp) =>
-              grp.bits.map((bitHigh, bitIdx) => {
-                const bx = grp.xBase + bitIdx * 24;
-                const sig: SignalState = !state.powerOn ? 'OFF' : bitHigh ? 'HIGH' : 'LOW';
-                const stroke = getTraceStroke(sig, showTraces);
+            {/* F.Cu (Top Layer Traces under green solder mask or live signal colors) */}
+            {groupedTracks.fcu.map((tr) => {
+              const stroke = getTrackColor(tr.netName, 'F.Cu');
+              const sig = getNetSignal(tr.netName, state, signals);
+              const isHovered = hoveredNet === tr.netName;
+              const isClk = showTraces && sig === 'CLK';
+              const isHigh = showTraces && sig === 'HIGH';
+              return (
+                <g
+                  key={`fcu-${tr.netName}`}
+                  className="cursor-crosshair"
+                  onMouseEnter={() => {
+                    setHoveredNet(tr.netName);
+                    setProbe({
+                      net: `${tr.netName} (F.Cu)`,
+                      signal: sig,
+                      detail: getNetDetail(tr.netName, state),
+                    });
+                  }}
+                  onMouseLeave={() => {
+                    setHoveredNet(null);
+                    setProbe(null);
+                  }}
+                >
+                  <path d={tr.d} stroke="transparent" strokeWidth={1.4} />
+                  <path
+                    d={tr.d}
+                    stroke={isHovered ? '#F59E0B' : stroke}
+                    strokeWidth={isHovered ? tr.width + 0.25 : tr.width + 0.14}
+                    filter={isHovered || isHigh || isClk ? 'url(#traceGlow)' : undefined}
+                    className={isClk ? 'trace-clk-pulse' : undefined}
+                  />
+                  {/* Subtle top-copper ridge glint in realistic solder-mask mode */}
+                  {!showTraces && !isHovered && (
+                    <path d={tr.d} stroke="#3B6E43" strokeWidth={Math.max(0.12, tr.width * 0.48)} opacity={0.8} />
+                  )}
+                </g>
+              );
+            })}
+
+            {/* Plated Vias */}
+            {routeGeom.vias.map((via, idx) => (
+              <g key={`via-${idx}`}>
+                <circle cx={via.x} cy={via.y} r={0.34} fill="#D4AF37" stroke="#1A331E" strokeWidth={0.08} />
+                <circle cx={via.x} cy={via.y} r={0.16} fill="#101812" />
+              </g>
+            ))}
+          </g>
+
+          {/* ==================== ENIG GOLD PTH SOLDER PADS & PIN-1 SILKSCREEN ==================== */}
+          <g>
+            {components.map((comp) => {
+              const pads = getLocalPads(comp.kind);
+              return (
+                <g key={`pads-${comp.ref}`} transform={`translate(${comp.x}, ${comp.y})`}>
+                  {pads.map((lp) => (
+                    <g key={lp.pin}>
+                      {lp.shape === 'rect' ? (
+                        <>
+                          {/* Tiny crisp white silkscreen Pin-1 corner marker (matches KiCad look) */}
+                          <path
+                            d={`M ${lp.lx - lp.size * 0.65} ${lp.ly - lp.size * 0.3} L ${lp.lx - lp.size * 0.65} ${lp.ly - lp.size * 0.65} L ${lp.lx - lp.size * 0.3} ${lp.ly - lp.size * 0.65}`}
+                            fill="none"
+                            stroke="rgba(241,245,249,0.75)"
+                            strokeWidth={0.16}
+                          />
+                          <rect
+                            x={lp.lx - lp.size / 2}
+                            y={lp.ly - lp.size / 2}
+                            width={lp.size}
+                            height={lp.size}
+                            rx={0.14}
+                            fill="url(#goldPadGrad)"
+                            stroke="#854D0E"
+                            strokeWidth={0.1}
+                          />
+                        </>
+                      ) : (
+                        <circle
+                          cx={lp.lx}
+                          cy={lp.ly}
+                          r={lp.size / 2}
+                          fill="url(#goldPadGrad)"
+                          stroke="#854D0E"
+                          strokeWidth={0.1}
+                        />
+                      )}
+                      <circle cx={lp.lx} cy={lp.ly} r={lp.drill / 2} fill="#121A14" />
+                    </g>
+                  ))}
+                </g>
+              );
+            })}
+          </g>
+
+          {/* ==================== 85 PHOTOREALISTIC THT COMPONENTS ==================== */}
+          <g>
+            {components.map((comp) => {
+              const probeInfo = getComponentDetail(comp, state, signals);
+
+              // 7-Segment Displays (DS1, DS2, DS3)
+              if (comp.kind === 'seg7') {
+                const segs =
+                  comp.ref === 'DS1' ? signals.hSegs : comp.ref === 'DS2' ? signals.tSegs : signals.uSegs;
+                return (
+                  <RealisticSeg7
+                    key={comp.ref}
+                    comp={comp}
+                    segments={segs}
+                    powered={state.powerOn}
+                    color={state.displayColor}
+                    showLabel={showLabels}
+                    onHover={setProbe}
+                    probeInfo={probeInfo}
+                  />
+                );
+              }
+
+              // DIP ICs (U1..U12)
+              if (comp.kind === 'dip8' || comp.kind === 'dip14' || comp.kind === 'dip16') {
+                return (
+                  <RealisticDipIc
+                    key={comp.ref}
+                    comp={comp}
+                    showLabel={showLabels}
+                    onHover={setProbe}
+                    probeInfo={probeInfo}
+                  />
+                );
+              }
+
+              // Axial 1/4W Resistors (35 parts)
+              if (comp.kind === 'res_h' || comp.kind === 'res_v') {
+                return (
+                  <RealisticResistor
+                    key={comp.ref}
+                    comp={comp}
+                    showLabel={showLabels}
+                    onHover={setProbe}
+                    probeInfo={probeInfo}
+                  />
+                );
+              }
+
+              // 5mm Status LEDs (LED1..LED4)
+              if (comp.kind === 'led') {
+                const ledConfig =
+                  comp.ref === 'LED1'
+                    ? { lit: signals.ledPwr, color: 'green' as const }
+                    : comp.ref === 'LED2'
+                      ? { lit: signals.ledMode, color: 'yellow' as const }
+                      : comp.ref === 'LED3'
+                        ? { lit: signals.ledClk, color: 'blue' as const }
+                        : { lit: signals.ledDir, color: 'red' as const };
+                return (
+                  <RealisticLed
+                    key={comp.ref}
+                    comp={comp}
+                    lit={ledConfig.lit}
+                    color={ledConfig.color}
+                    showLabel={showLabels}
+                    onHover={setProbe}
+                    probeInfo={probeInfo}
+                  />
+                );
+              }
+
+              // Interactive SPDT Slide Switches (SW1, SW2, SW3)
+              if (comp.kind === 'sw3') {
+                const isRight =
+                  comp.ref === 'SW1' ? state.powerOn : comp.ref === 'SW2' ? state.modeAuto : state.dirUp;
+                const handleClick =
+                  comp.ref === 'SW1' ? onTogglePower : comp.ref === 'SW2' ? onToggleMode : onToggleDir;
+                return (
+                  <RealisticSlideSwitch
+                    key={comp.ref}
+                    comp={comp}
+                    isRight={isRight}
+                    onClick={handleClick}
+                    showLabel={showLabels}
+                    onHover={setProbe}
+                    probeInfo={probeInfo}
+                  />
+                );
+              }
+
+              // Interactive Tactile Push Buttons (BTN_CLK, BTN_RST)
+              if (comp.kind === 'btn4') {
+                const isClk = comp.ref === 'BTN_CLK';
+                return (
+                  <RealisticPushButton
+                    key={comp.ref}
+                    comp={comp}
+                    pressed={isClk ? state.btnClkPressed : state.btnRstPressed}
+                    onPress={isClk ? onManualStepPress : onResetPress}
+                    onRelease={isClk ? onManualStepRelease : onResetRelease}
+                    showLabel={showLabels}
+                    onHover={setProbe}
+                    probeInfo={probeInfo}
+                  />
+                );
+              }
+
+              // Interactive Bourns 3362P Blue Trimmer Potentiometer (RV1)
+              if (comp.kind === 'pot3') {
                 return (
                   <g
-                    key={`${grp.name}-q${bitIdx}`}
-                    className="cursor-crosshair"
-                    onMouseEnter={() =>
-                      setProbe({
-                        net: `${grp.name}_Q${bitIdx} (BCD Bit ${bitIdx})`,
-                        signal: sig,
-                        detail: `${grp.from} → ${grp.to} · Weight ${1 << bitIdx}`,
-                      })
-                    }
+                    key={comp.ref}
+                    data-pcb-interactive="true"
+                    transform={`translate(${comp.x}, ${comp.y})`}
+                    className="cursor-pointer"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      const presets = [0.5, 1.0, 2.0, 5.0, 10.0];
+                      const next = presets.find((p) => p > state.freqHz + 0.15) ?? presets[0];
+                      onChangeFreq(next);
+                    }}
+                    onMouseEnter={() => setProbe(probeInfo)}
                     onMouseLeave={() => setProbe(null)}
                   >
-                    <line x1={bx} y1={398} x2={bx} y2={336} stroke="transparent" strokeWidth={8} />
-                    <line
-                      x1={bx}
-                      y1={398}
-                      x2={bx}
-                      y2={336}
-                      stroke={stroke}
-                      strokeWidth={2.2}
-                      filter={showTraces && sig === 'HIGH' ? 'url(#traceGlow)' : undefined}
+                    {/* Cast shadow */}
+                    <rect x={-1.15} y={-2.9} width={8.3} height={6.3} rx={0.4} fill="rgba(0,0,0,0.45)" />
+                    {/* Bourns blue housing with 3D bevel */}
+                    <rect x={-1.55} y={-3.35} width={8.2} height={6.3} rx={0.35} fill="#1D4ED8" stroke="#1E3A8A" strokeWidth={0.18} />
+                    <rect x={-1.55} y={-3.35} width={7.85} height={5.9} rx={0.3} fill="#3B82F6" />
+                    <line x1={-1.35} y1={-3.2} x2={6.1} y2={-3.2} stroke="#93C5FD" strokeWidth={0.22} />
+                    {/* Rotatable slotted trimmer rotor */}
+                    <circle cx={2.45} cy={-0.35} r={1.85} fill="#E2E8F0" stroke="#1E40AF" strokeWidth={0.2} />
+                    <g transform={`translate(2.45, -0.35) rotate(${potAngle})`}>
+                      <rect x={-0.32} y={-1.35} width={0.64} height={2.7} rx={0.12} fill="#64748B" />
+                      <rect x={-1.15} y={-0.28} width={2.3} height={0.56} rx={0.12} fill="#64748B" />
+                      <polygon points="0,-1.55 -0.45,-0.8 0.45,-0.8" fill="#1E293B" />
+                    </g>
+                    {showLabels && (
+                      <text x={2.54} y={-4.1} textAnchor="middle" fill="#FDE68A" fontSize={1.75} fontFamily="IBM Plex Mono, monospace" fontWeight={600}>
+                        RV1 ({state.freqHz.toFixed(1)}Hz)
+                      </text>
+                    )}
+                  </g>
+                );
+              }
+
+              // PJ-002A Horizontal 5V DC Barrel Jack (J1)
+              if (comp.kind === 'barrel') {
+                return (
+                  <g
+                    key={comp.ref}
+                    transform={`translate(${comp.x}, ${comp.y})`}
+                    className="cursor-crosshair"
+                    onMouseEnter={() => setProbe(probeInfo)}
+                    onMouseLeave={() => setProbe(null)}
+                  >
+                    {/* Cast shadow */}
+                    <rect x={-17.2} y={-4.2} width={17.8} height={9.4} rx={0.5} fill="rgba(0,0,0,0.45)" />
+                    {/* Front barrel entry flange collar on far left */}
+                    <rect x={-17.8} y={-4.65} width={2.9} height={9.3} rx={0.35} fill="#373B42" stroke="#181B20" strokeWidth={0.22} />
+                    {/* Main matte charcoal rectangular housing */}
+                    <rect x={-14.9} y={-4.65} width={14.5} height={9.3} rx={0.35} fill="#25282E" stroke="#14161A" strokeWidth={0.22} />
+                    {/* Recessed cylindrical top barrel contour (iconic PJ-002A top silhouette) */}
+                    <path
+                      d="M -14.8 -3.7 L -4.5 -3.7 A 3.7 3.7 0 0 1 -4.5 3.7 L -14.8 3.7 Z"
+                      fill="#31353D"
+                      stroke="#1B1E23"
+                      strokeWidth={0.18}
                     />
+                    {/* Top specular cylinder highlight */}
+                    <line x1={-14.5} y1={-2.1} x2={-4.2} y2={-2.1} stroke="rgba(255,255,255,0.14)" strokeWidth={0.75} strokeLinecap="round" />
+                    {/* Rear center-pin metallic lug */}
+                    <rect x={-0.55} y={-1.15} width={1.3} height={2.3} rx={0.2} fill="#CBD5E1" stroke="#64748B" strokeWidth={0.14} />
+                    {showLabels && (
+                      <text x={-8.5} y={-5.6} textAnchor="middle" fill="#F8FAFC" fontSize={1.85} fontFamily="IBM Plex Mono, monospace" fontWeight={600}>
+                        J1 5V DC
+                      </text>
+                    )}
                   </g>
                 );
-              })
-            )}
+              }
 
-            {/* 21 Segment Traces from 74HC4511 through 330R resistor banks into DS1, DS2, DS3 */}
-            {segGroups.map((grp) =>
-              grp.segs.map((lit, segIdx) => {
-                const sx = grp.xBase + segIdx * 14.5;
-                const sig: SignalState = !state.powerOn ? 'OFF' : lit ? 'HIGH' : 'LOW';
-                const stroke = getTraceStroke(sig, showTraces);
-                const rNum = grp.rStart + segIdx;
+              // 500mA PPTC Resettable Polyfuse (F1)
+              if (comp.kind === 'fuse') {
                 return (
                   <g
-                    key={`${grp.name}-seg-${segIdx}`}
+                    key={comp.ref}
+                    transform={`translate(${comp.x + 2.54}, ${comp.y})`}
                     className="cursor-crosshair"
-                    onMouseEnter={() =>
-                      setProbe({
-                        net: `${grp.name} Segment ${segLetters[segIdx].toUpperCase()} (R${rNum})`,
-                        signal: sig,
-                        detail: `${grp.driver} → R${rNum} (330Ω) → ${grp.name} seg '${segLetters[segIdx]}'`,
-                      })
-                    }
+                    onMouseEnter={() => setProbe(probeInfo)}
                     onMouseLeave={() => setProbe(null)}
                   >
-                    <line x1={sx} y1={282} x2={sx} y2={220} stroke={stroke} strokeWidth={1.8} />
+                    <ellipse cx={0.45} cy={0.55} rx={3.5} ry={2.0} fill="rgba(0,0,0,0.42)" />
+                    <ellipse cx={0} cy={0} rx={3.45} ry={1.95} fill="url(#cerCapGrad)" stroke="#5C2409" strokeWidth={0.16} />
+                    <ellipse cx={-0.8} cy={-0.65} rx={1.35} ry={0.55} fill="rgba(255,255,255,0.28)" />
+                    {showLabels && (
+                      <text x={0} y={-2.8} textAnchor="middle" fill="#F8FAFC" fontSize={1.7} fontFamily="IBM Plex Mono, monospace">
+                        F1
+                      </text>
+                    )}
                   </g>
                 );
-              })
-            )}
+              }
+
+              // Radial Electrolytic Capacitors (C1 100uF, C3 15uF)
+              if (comp.kind === 'cap_elec') {
+                return (
+                  <g
+                    key={comp.ref}
+                    transform={`translate(${comp.x + 1.27}, ${comp.y})`}
+                    className="cursor-crosshair"
+                    onMouseEnter={() => setProbe(probeInfo)}
+                    onMouseLeave={() => setProbe(null)}
+                  >
+                    <circle cx={0.45} cy={0.55} r={2.65} fill="rgba(0,0,0,0.45)" />
+                    {/* Deep royal-blue PVC sleeve */}
+                    <circle cx={0} cy={0} r={2.65} fill="#1D4ED8" stroke="#1E3A8A" strokeWidth={0.18} />
+                    {/* White polarity stripe arc on cathode side */}
+                    <path d="M 1.4 -2.2 A 2.65 2.65 0 0 1 1.4 2.2 L 0.9 1.6 A 1.9 1.9 0 0 0 0.9 -1.6 Z" fill="#E2E8F0" opacity={0.85} />
+                    {/* Brushed silver aluminum top vent disc */}
+                    <circle cx={0} cy={0} r={1.95} fill="url(#elecTopGrad)" stroke="#64748B" strokeWidth={0.14} />
+                    {/* Iconic stamped '+' pressure relief vent score */}
+                    <line x1={-1.35} y1={0} x2={1.35} y2={0} stroke="#64748B" strokeWidth={0.22} />
+                    <line x1={0} y1={-1.35} x2={0} y2={1.35} stroke="#64748B" strokeWidth={0.22} />
+                    {showLabels && (
+                      <text x={0} y={-3.5} textAnchor="middle" fill="#F8FAFC" fontSize={1.65} fontFamily="IBM Plex Mono, monospace">
+                        {comp.ref}
+                      </text>
+                    )}
+                  </g>
+                );
+              }
+
+              // Ceramic Disc Capacitors (C2, C4..C20)
+              if (comp.kind === 'cap_cer') {
+                return (
+                  <g
+                    key={comp.ref}
+                    transform={`translate(${comp.x + 1.27}, ${comp.y})`}
+                    className="cursor-crosshair"
+                    onMouseEnter={() => setProbe(probeInfo)}
+                    onMouseLeave={() => setProbe(null)}
+                  >
+                    <ellipse cx={0.35} cy={0.42} rx={2.25} ry={1.25} fill="rgba(0,0,0,0.4)" />
+                    <ellipse cx={0} cy={0} rx={2.2} ry={1.22} fill="url(#cerCapGrad)" stroke="#5A2308" strokeWidth={0.14} />
+                    <ellipse cx={-0.55} cy={-0.4} rx={0.9} ry={0.34} fill="rgba(255,255,255,0.28)" />
+                    {showLabels && (
+                      <text x={0} y={-1.85} textAnchor="middle" fill="#CBD5E1" fontSize={1.45} fontFamily="IBM Plex Mono, monospace">
+                        {comp.ref}
+                      </text>
+                    )}
+                  </g>
+                );
+              }
+
+              // Horizontal DO-41 Schottky Diode (D3 1N5819)
+              if (comp.kind === 'diode_h') {
+                return (
+                  <g
+                    key={comp.ref}
+                    transform={`translate(${comp.x}, ${comp.y})`}
+                    className="cursor-crosshair"
+                    onMouseEnter={() => setProbe(probeInfo)}
+                    onMouseLeave={() => setProbe(null)}
+                  >
+                    <line x1={0} y1={0} x2={7.62} y2={0} stroke="#D5DCE4" strokeWidth={0.55} />
+                    <rect x={1.8} y={-0.9} width={4.5} height={2.35} rx={0.4} fill="rgba(0,0,0,0.42)" />
+                    <rect x={1.55} y={-1.15} width={4.52} height={2.3} rx={0.38} fill="url(#diodeBlackGrad)" stroke="#0F172A" strokeWidth={0.14} />
+                    {/* Silver cathode band on Pin 1 (left) */}
+                    <rect x={2.05} y={-1.12} width={0.85} height={2.24} fill="#E2E8F0" />
+                    <line x1={1.8} y1={-0.65} x2={5.8} y2={-0.65} stroke="rgba(255,255,255,0.25)" strokeWidth={0.28} />
+                    {showLabels && (
+                      <text x={3.81} y={-1.95} textAnchor="middle" fill="#E2E8F0" fontSize={1.55} fontFamily="IBM Plex Mono, monospace">
+                        {comp.ref}
+                      </text>
+                    )}
+                  </g>
+                );
+              }
+
+              // Vertical DO-35 Glass Signal Diodes (D1, D2 1N4148)
+              if (comp.kind === 'diode_v') {
+                return (
+                  <g
+                    key={comp.ref}
+                    transform={`translate(${comp.x}, ${comp.y})`}
+                    className="cursor-crosshair"
+                    onMouseEnter={() => setProbe(probeInfo)}
+                    onMouseLeave={() => setProbe(null)}
+                  >
+                    <line x1={0} y1={0} x2={0} y2={7.62} stroke="#D5DCE4" strokeWidth={0.5} />
+                    <rect x={-0.65} y={1.9} width={1.95} height={4.1} rx={0.55} fill="rgba(0,0,0,0.4)" />
+                    {/* Translucent cyan-blue glass DO-35 tube + orange internal junction */}
+                    <rect x={-0.95} y={1.75} width={1.9} height={4.12} rx={0.55} fill="url(#diodeGlassGrad)" stroke="#0C4A6E" strokeWidth={0.14} />
+                    <rect x={-0.55} y={3.25} width={1.1} height={1.25} rx={0.18} fill="#DC2626" opacity={0.85} />
+                    {/* Dark cathode stripe at top (Pin 1) */}
+                    <rect x={-0.92} y={2.15} width={1.84} height={0.55} fill="#0F172A" />
+                    <line x1={-0.42} y1={2.0} x2={-0.42} y2={5.55} stroke="rgba(255,255,255,0.45)" strokeWidth={0.25} />
+                    {showLabels && (
+                      <text x={-1.9} y={4.2} textAnchor="end" fill="#E2E8F0" fontSize={1.55} fontFamily="IBM Plex Mono, monospace">
+                        {comp.ref}
+                      </text>
+                    )}
+                  </g>
+                );
+              }
+
+              return null;
+            })}
           </g>
 
-          {/* ==================== STAGE 1: POWER SUPPLY COMPONENTS ==================== */}
-          {/* J1: 5V DC Barrel Jack */}
-          <g
-            transform="translate(22, 86)"
-            className="cursor-crosshair"
-            onMouseEnter={() =>
-              setProbe({
-                net: 'J1 (+5V DC Barrel Input)',
-                signal: 'HIGH',
-                detail: '5.5mm × 2.1mm center-positive 5V DC regulated adapter',
-              })
-            }
-            onMouseLeave={() => setProbe(null)}
-          >
-            <rect x={0} y={0} width={54} height={34} rx={3} fill="#14181F" stroke="#475569" strokeWidth={1.3} />
-            <rect x={-10} y={7} width={12} height={20} rx={2} fill="#94A3B8" stroke="#475569" strokeWidth={1} />
-            <circle cx={42} cy={17} r={4} fill="#C9A227" />
-            <text x={27} y={20} textAnchor="middle" fill="#E2E8F0" fontSize={8.5} fontFamily="IBM Plex Mono, monospace" fontWeight={600}>
-              5V DC
-            </text>
-            <text x={27} y={-5} textAnchor="middle" fill="#F8FAFC" fontSize={9.5} fontFamily="IBM Plex Mono, monospace" fontWeight={600}>
-              J1
-            </text>
-          </g>
-
-          {/* SW1: Main Power Slide Switch */}
-          <PcbSlideSwitch
-            x={108}
-            y={90}
-            designator="SW1 PWR"
-            leftLabel="OFF"
-            rightLabel="5V ON"
-            isRight={state.powerOn}
-            onClick={onTogglePower}
-          />
-
-          {/* C1: 100uF Electrolytic Cap */}
-          <g transform="translate(200, 108)">
-            <circle cx={0} cy={0} r={14} fill="#1D4ED8" stroke="#93C5FD" strokeWidth={1.2} />
-            <path d="M 6 -12 A 14 14 0 0 1 6 12 Z" fill="#CBD5E1" opacity={0.85} />
-            <circle cx={0} cy={0} r={8.5} fill="#0F172A" opacity={0.35} />
-            <text x={-5} y={3} fill="#F8FAFC" fontSize={8} fontFamily="IBM Plex Mono, monospace" fontWeight={700}>
-              +
-            </text>
-            <text x={0} y={-18} textAnchor="middle" fill="#F8FAFC" fontSize={8.5} fontFamily="IBM Plex Mono, monospace">
-              C1 100µF
-            </text>
-          </g>
-
-          {/* C2: 100nF Ceramic Cap */}
-          <g transform="translate(248, 108)">
-            <ellipse cx={0} cy={0} rx={10} ry={6} fill="#D97706" stroke="#FDE68A" strokeWidth={0.9} />
-            <text x={0} y={2.5} textAnchor="middle" fill="#1E1B18" fontSize={6.5} fontFamily="IBM Plex Mono, monospace" fontWeight={700}>
-              104
-            </text>
-            <text x={0} y={-11} textAnchor="middle" fill="#F8FAFC" fontSize={8.5} fontFamily="IBM Plex Mono, monospace">
-              C2 100nF
-            </text>
-          </g>
-
-          {/* F1: 500mA PPTC Resettable Polyfuse + D3: 1N5819 Reverse Polarity Protection */}
-          <g
-            transform="translate(56, 174)"
-            className="cursor-crosshair"
-            onMouseEnter={() =>
-              setProbe({
-                net: 'F1 (500mA PPTC) + D3 (1N5819)',
-                signal: signals.vcc,
-                detail: '5V overcurrent polyfuse & reverse-polarity crowbar diode (0V drop)',
-              })
-            }
-            onMouseLeave={() => setProbe(null)}
-          >
-            <rect x={-10} y={-6} width={20} height={12} rx={3} fill="#D97706" stroke="#FDE68A" strokeWidth={0.9} />
-            <text x={0} y={2.5} textAnchor="middle" fill="#1E1B18" fontSize={6.5} fontFamily="IBM Plex Mono, monospace" fontWeight={700}>
-              500mA
-            </text>
-            <text x={0} y={-10} textAnchor="middle" fill="#F8FAFC" fontSize={8} fontFamily="IBM Plex Mono, monospace">
-              F1 PPTC
-            </text>
-            <rect x={-10} y={22} width={20} height={7} rx={2} fill="#1E293B" stroke="#94A3B8" strokeWidth={0.8} />
-            <rect x={-7} y={22} width={3.5} height={7} fill="#CBD5E1" />
-            <text x={0} y={39} textAnchor="middle" fill="#E2E8F0" fontSize={7.5} fontFamily="IBM Plex Mono, monospace">
-              D3 1N5819
-            </text>
-          </g>
-
-          {/* R1 (330R) + LED1 (Power Green) */}
-          <AxialResistor
-            x={116}
-            y={180}
-            label="R1 330Ω"
-            bands={['#F97316', '#F97316', '#92400E', '#D4AF37']}
-            length={46}
-          />
-          <StatusLed x={212} y={180} designator="LED1" label="PWR" lit={signals.ledPwr} color="green" />
-
-          {/* ==================== STAGE 2: CLOCK & MODE CONTROL ==================== */}
-          {/* U1: NE555P (DIP-8) */}
-          <DipIc
-            x={64}
-            y={294}
-            pins={8}
-            designator="U1"
-            partNumber="NE555P"
-            subtitle="ASTABLE"
-            powered={state.powerOn}
-            onHover={setProbe}
-            probeDetail={`Pin 3 OUT = ${state.freqHz.toFixed(1)} Hz · Pin 5 CONT bypassed via C4 (10nF)`}
-          />
-
-          {/* R2 (3.3k), R3 (3.3k), C3 (15uF), C4 (10nF) */}
-          <AxialResistor x={156} y={288} label="R2 3.3k" bands={['#F97316', '#F97316', '#EF4444', '#D4AF37']} length={36} />
-          <AxialResistor x={156} y={322} label="R3 3.3k" bands={['#F97316', '#F97316', '#EF4444', '#D4AF37']} length={36} />
-
-          {/* C3: 15uF Timing Cap */}
-          <g transform="translate(88, 376)">
-            <circle cx={0} cy={0} r={11} fill="#1E40AF" stroke="#93C5FD" strokeWidth={1} />
-            <path d="M 4 -10 A 11 11 0 0 1 4 10 Z" fill="#CBD5E1" opacity={0.85} />
-            <text x={0} y={22} textAnchor="middle" fill="#E2E8F0" fontSize={8} fontFamily="IBM Plex Mono, monospace">
-              C3 15µF
-            </text>
-          </g>
-
-          {/* C4: 10nF Pin 5 CONT Cap */}
-          <g transform="translate(136, 376)">
-            <ellipse cx={0} cy={0} rx={9} ry={5.5} fill="#D97706" stroke="#FDE68A" strokeWidth={0.8} />
-            <text x={0} y={2} textAnchor="middle" fill="#1E1B18" fontSize={6.2} fontFamily="IBM Plex Mono, monospace" fontWeight={700}>
-              103
-            </text>
-            <text x={0} y={22} textAnchor="middle" fill="#E2E8F0" fontSize={8} fontFamily="IBM Plex Mono, monospace">
-              C4 10nF
-            </text>
-          </g>
-
-          {/* RV1: 100k Trimmer Potentiometer (clickable to step speed!) */}
-          <g
-            transform="translate(216, 286)"
-            className="cursor-pointer"
-            onClick={() => {
-              const presets = [0.5, 1.0, 2.0, 5.0, 10.0];
-              const next = presets.find((p) => p > state.freqHz + 0.15) ?? presets[0];
-              onChangeFreq(next);
-            }}
-            onMouseEnter={() =>
-              setProbe({
-                net: `RV1 100kΩ Speed Trimmer (${signals.rv1Kohm} kΩ)`,
-                signal: signals.clkAuto,
-                detail: `Click to step frequency preset · Currently ${state.freqHz.toFixed(1)} Hz`,
-              })
-            }
-            onMouseLeave={() => setProbe(null)}
-          >
-            <text x={24} y={-8} textAnchor="middle" fill="#F8FAFC" fontSize={9} fontFamily="IBM Plex Mono, monospace" fontWeight={600}>
-              RV1 100kΩ
-            </text>
-            <rect x={0} y={0} width={48} height={48} rx={4} fill="#1D4ED8" stroke="#60A5FA" strokeWidth={1.2} />
-            {/* Rotatable brass wiper rotor */}
-            <circle cx={24} cy={24} r={16} fill="#E2E8F0" stroke="#94A3B8" strokeWidth={1.2} />
-            <g transform={`translate(24, 24) rotate(${potAngle})`}>
-              <rect x={-2.5} y={-13} width={5} height={26} rx={1} fill="#B45309" />
-              <polygon points="0,-14 -3.5,-8 3.5,-8" fill="#78350F" />
+          {/* ==================== MANUAL SPOTLIGHT CAD RETICLE LAYER ==================== */}
+          {spotlightSet.size > 0 && (
+            <g pointerEvents="none">
+              {components
+                .filter((c) => spotlightSet.has(c.ref))
+                .map((comp) => {
+                  const [minX, minY, maxX, maxY] = getLocalCourtyard(comp.kind);
+                  const pad = 1.1;
+                  const bx = comp.x + minX - pad;
+                  const by = comp.y + minY - pad;
+                  const bw = maxX - minX + pad * 2;
+                  const bh = maxY - minY + pad * 2;
+                  const corner = Math.min(2.2, bw * 0.28, bh * 0.28);
+                  const labelY = by > 9 ? by - 1.3 : by + bh + 2.8;
+                  return (
+                    <g key={`spot-${comp.ref}`}>
+                      <rect
+                        x={bx}
+                        y={by}
+                        width={bw}
+                        height={bh}
+                        rx={0.5}
+                        fill="rgba(245, 158, 11, 0.14)"
+                        stroke="#F59E0B"
+                        strokeWidth={0.35}
+                        strokeDasharray="1.4 0.9"
+                        className="pcb-spotlight-ring"
+                      />
+                      {/* Crisp gold CAD corner brackets */}
+                      <path
+                        d={`M ${bx} ${by + corner} L ${bx} ${by} L ${bx + corner} ${by}
+                            M ${bx + bw - corner} ${by} L ${bx + bw} ${by} L ${bx + bw} ${by + corner}
+                            M ${bx} ${by + bh - corner} L ${bx} ${by + bh} L ${bx + corner} ${by + bh}
+                            M ${bx + bw - corner} ${by + bh} L ${bx + bw} ${by + bh} L ${bx + bw} ${by + bh - corner}`}
+                        fill="none"
+                        stroke="#FBBF24"
+                        strokeWidth={0.55}
+                        strokeLinecap="square"
+                      />
+                      {/* Reference callout tag */}
+                      <g transform={`translate(${bx + bw / 2}, ${labelY})`}>
+                        <rect
+                          x={-Math.max(3.6, comp.ref.length * 1.05 + 1.4)}
+                          y={-1.85}
+                          width={Math.max(7.2, comp.ref.length * 2.1 + 2.8)}
+                          height={2.8}
+                          rx={0.45}
+                          fill="#090D16"
+                          stroke="#F59E0B"
+                          strokeWidth={0.25}
+                        />
+                        <text
+                          x={0}
+                          y={0.15}
+                          textAnchor="middle"
+                          fill="#FDE68A"
+                          fontSize={1.75}
+                          fontFamily="IBM Plex Mono, monospace"
+                          fontWeight={700}
+                        >
+                          {comp.ref}
+                        </text>
+                      </g>
+                    </g>
+                  );
+                })}
             </g>
-            <text x={24} y={62} textAnchor="middle" fill="#FCD34D" fontSize={8.5} fontFamily="IBM Plex Mono, monospace" fontWeight={600}>
-              {state.freqHz.toFixed(1)} Hz
-            </text>
-          </g>
+          )}
+            </svg>
 
-          {/* U3: 74HC157N (DIP-16 Clock Multiplexer) */}
-          <DipIc
-            x={290}
-            y={294}
-            pins={16}
-            designator="U3"
-            partNumber="74HC157N"
-            subtitle="2:1 CLK MUX"
-            powered={state.powerOn}
-            onHover={setProbe}
-            probeDetail={`Pin 1 S=${state.modeAuto ? 'H (AUTO)' : 'L (MAN)'} · Pin 4 1Y → CLK_MAIN`}
-          />
-
-          {/* R7 (330R) & LED3 (Clock Pulse Blue) */}
-          <AxialResistor x={392} y={356} label="R7" bands={['#F97316', '#F97316', '#92400E', '#D4AF37']} length={30} />
-          <StatusLed x={418} y={318} designator="LED3" label="CLK" lit={signals.ledClk} color="blue" />
-
-          {/* BTN_CLK (Manual Step Push Button) + R4 (10k) + C5 (100nF) */}
-          <PcbPushButton
-            x={64}
-            y={438}
-            designator="BTN_CLK"
-            label="STEP +1/-1"
-            capColor="#334155"
-            pressed={state.btnClkPressed}
-            onPress={onManualStepPress}
-            onRelease={onManualStepRelease}
-          />
-          <AxialResistor x={122} y={448} label="R4 10k" bands={['#92400E', '#111827', '#F97316', '#D4AF37']} length={36} />
-          <g transform="translate(140, 480)">
-            <ellipse cx={0} cy={0} rx={9} ry={5.5} fill="#D97706" stroke="#FDE68A" strokeWidth={0.8} />
-            <text x={0} y={14} textAnchor="middle" fill="#E2E8F0" fontSize={7.8} fontFamily="IBM Plex Mono, monospace">
-              C5 100nF
-            </text>
-          </g>
-
-          {/* U2: 74HC14N (DIP-14 Hex Schmitt Trigger Inverter) */}
-          <DipIc
-            x={180}
-            y={430}
-            pins={14}
-            designator="U2"
-            partNumber="74HC14N"
-            subtitle="SCHMITT TRIG"
-            powered={state.powerOn}
-            onHover={setProbe}
-            probeDetail="U2A: BTN_CLK debounce · U2B: BTN_RST/POR · U2C-E: 1µs MR & /PL stretchers"
-          />
-
-          {/* BTN_RST (Reset Push Button) + R5 (10k) + C6 (100nF) */}
-          <PcbPushButton
-            x={64}
-            y={562}
-            designator="BTN_RST"
-            label="RESET 000"
-            capColor="#DC2626"
-            pressed={state.btnRstPressed}
-            onPress={onResetPress}
-            onRelease={onResetRelease}
-          />
-          <AxialResistor x={122} y={568} label="R5 10k" bands={['#92400E', '#111827', '#F97316', '#D4AF37']} length={36} />
-          <g transform="translate(140, 604)">
-            <ellipse cx={0} cy={0} rx={9} ry={5.5} fill="#D97706" stroke="#FDE68A" strokeWidth={0.8} />
-            <text x={0} y={14} textAnchor="middle" fill="#E2E8F0" fontSize={7.8} fontFamily="IBM Plex Mono, monospace">
-              C6 100nF
-            </text>
-          </g>
-
-          {/* SW2: Auto / Manual Mode Slide Switch + R6 + LED2 (Yellow) */}
-          <PcbSlideSwitch
-            x={196}
-            y={564}
-            designator="SW2 MODE"
-            leftLabel="MAN"
-            rightLabel="AUTO"
-            isRight={state.modeAuto}
-            onClick={onToggleMode}
-          />
-          <AxialResistor x={264} y={584} label="R6" bands={['#F97316', '#F97316', '#92400E', '#D4AF37']} length={32} />
-          <StatusLed x={330} y={584} designator="LED2" label="MODE" lit={signals.ledMode} color="yellow" />
-
-          {/* ==================== STAGE 4: 3× 7-SEG DISPLAYS + 21× 330R + 3× 74HC4511 ==================== */}
-          <SevenSegmentModule
-            x={506}
-            y={94}
-            designator="DS1"
-            digitLabel="HUNDREDS"
-            segments={signals.hSegs}
-            powered={state.powerOn}
-            color={state.displayColor}
-          />
-          <SevenSegmentModule
-            x={696}
-            y={94}
-            designator="DS2"
-            digitLabel="TENS"
-            segments={signals.tSegs}
-            powered={state.powerOn}
-            color={state.displayColor}
-          />
-          <SevenSegmentModule
-            x={886}
-            y={94}
-            designator="DS3"
-            digitLabel="UNITS"
-            segments={signals.uSegs}
-            powered={state.powerOn}
-            color={state.displayColor}
-          />
-
-          {/* 21x Individual 330-Ohm Segment Current-Limiting Resistors (R9-R15, R16-R22, R23-R29) */}
-          {segGroups.map((grp) => (
-            <g key={`rbank-${grp.name}`}>
-              <text
-                x={grp.xBase + 44}
-                y={246}
-                textAnchor="middle"
-                fill="#CBD5E1"
-                fontSize={7.6}
-                fontFamily="IBM Plex Mono, monospace"
+            {/* Floating Bottom-Right Machined CAD Micro-Toolbar (-, 100%, +, Fit [0], Fullscreen) */}
+            <div
+              dir="ltr"
+              onPointerDown={(e) => e.stopPropagation()}
+              className={`absolute bottom-3 right-3 z-20 inline-flex items-center rounded-[3px] border backdrop-blur-sm select-none ${
+                isLightStage
+                  ? 'bg-white/90 border-slate-300 text-slate-800 shadow-[0_2px_8px_rgba(15,23,42,0.12)]'
+                  : 'bg-[#0E121B]/92 border-white/[0.12] text-slate-200 shadow-[0_2px_10px_rgba(0,0,0,0.5)]'
+              }`}
+            >
+              <button
+                type="button"
+                onClick={() => handleStepZoom(-0.25)}
+                disabled={zoom <= 1}
+                aria-label="Zoom out"
+                title="Zoom Out"
+                className={`h-7 w-7 inline-flex items-center justify-center transition-colors cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed ${
+                  isLightStage ? 'hover:bg-slate-200/80' : 'hover:bg-white/[0.08]'
+                }`}
               >
-                R{grp.rStart}–R{grp.rStart + 6} (7× 330Ω)
-              </text>
-              {grp.segs.map((_, idx) => (
-                <AxialResistor
-                  key={`res-${grp.name}-${idx}`}
-                  x={grp.xBase + idx * 14.5}
-                  y={251}
-                  vertical
-                  bands={['#F97316', '#F97316', '#92400E', '#D4AF37']}
-                  length={26}
-                />
-              ))}
-            </g>
-          ))}
+                <Minus className="w-3.5 h-3.5" />
+              </button>
 
-          {/* 3x 74HC4511 BCD-to-7-Segment Drivers (U12 Hundreds, U11 Tens, U10 Units) */}
-          <DipIc
-            x={493}
-            y={290}
-            pins={16}
-            designator="U12"
-            partNumber="74HC4511N"
-            subtitle="DEC · H"
-            powered={state.powerOn}
-            onHover={setProbe}
-            probeDetail={`Hundreds Decoder · Digit=${state.hundreds} · /LT=H /BI=H LE=L`}
-          />
-          <DipIc
-            x={683}
-            y={290}
-            pins={16}
-            designator="U11"
-            partNumber="74HC4511N"
-            subtitle="DEC · T"
-            powered={state.powerOn}
-            onHover={setProbe}
-            probeDetail={`Tens Decoder · Digit=${state.tens} · /LT=H /BI=H LE=L`}
-          />
-          <DipIc
-            x={873}
-            y={290}
-            pins={16}
-            designator="U10"
-            partNumber="74HC4511N"
-            subtitle="DEC · U"
-            powered={state.powerOn}
-            onHover={setProbe}
-            probeDetail={`Units Decoder · Digit=${state.units} · /LT=H /BI=H LE=L`}
-          />
+              <span
+                className={`h-4 w-[1px] ${isLightStage ? 'bg-slate-300' : 'bg-white/[0.10]'}`}
+                aria-hidden="true"
+              />
 
-          {/* ==================== STAGE 3: 3× 74HC192 COUNTERS & BOUNDARY GATES ==================== */}
-          <DipIc
-            x={493}
-            y={404}
-            pins={16}
-            designator="U6"
-            partNumber="74HC192N"
-            subtitle="CNT · H (D=1)"
-            powered={state.powerOn}
-            onHover={setProbe}
-            probeDetail={`Hundreds Counter · Q=${state.hundreds} (${signals.hBits.map((b) => (b ? '1' : '0')).reverse().join('')}) · Preset D0=VCC (loads 1)`}
-          />
-          <DipIc
-            x={683}
-            y={404}
-            pins={16}
-            designator="U5"
-            partNumber="74HC192N"
-            subtitle="CNT · T (D=0)"
-            powered={state.powerOn}
-            onHover={setProbe}
-            probeDetail={`Tens Counter · Q=${state.tens} (${signals.tBits.map((b) => (b ? '1' : '0')).reverse().join('')}) · Preset D=0000`}
-          />
-          <DipIc
-            x={873}
-            y={404}
-            pins={16}
-            designator="U4"
-            partNumber="74HC192N"
-            subtitle="CNT · U (D=0)"
-            powered={state.powerOn}
-            onHover={setProbe}
-            probeDetail={`Units Counter · Q=${state.units} (${signals.uBits.map((b) => (b ? '1' : '0')).reverse().join('')}) · Preset D=0000`}
-          />
+              <button
+                type="button"
+                onClick={handleFitBoard}
+                title="Reset to 100% Fit (0)"
+                className={`h-7 px-2 font-mono text-[11px] font-medium tabular-nums transition-colors cursor-pointer ${
+                  isLightStage ? 'hover:bg-slate-200/80 text-slate-800' : 'hover:bg-white/[0.08] text-slate-100'
+                }`}
+              >
+                {Math.round(zoom * 100)}%
+              </button>
 
-          {/* SW3: Up / Down Direction Slide Switch + R8 + LED4 (Red) */}
-          <PcbSlideSwitch
-            x={414}
-            y={564}
-            designator="SW3 DIR"
-            leftLabel="DOWN"
-            rightLabel="UP"
-            isRight={state.dirUp}
-            onClick={onToggleDir}
-          />
-          <AxialResistor x={478} y={584} label="R8" bands={['#F97316', '#F97316', '#92400E', '#D4AF37']} length={26} />
-          <StatusLed x={530} y={584} designator="LED4" label="DIR" lit={signals.ledDir} color="red" />
+              <span
+                className={`h-4 w-[1px] ${isLightStage ? 'bg-slate-300' : 'bg-white/[0.10]'}`}
+                aria-hidden="true"
+              />
 
-          {/* U8: 74HC04N (Hex Inverter) */}
-          <DipIc
-            x={572}
-            y={548}
-            pins={14}
-            designator="U8"
-            partNumber="74HC04N"
-            subtitle="HEX INV"
-            powered={state.powerOn}
-            onHover={setProbe}
-            probeDetail="U8A: /DIR · U8B/C: Idle-HIGH CPU_IN & CPD_IN · U8D: /H_Q3 (999 MR interlock)"
-          />
+              <button
+                type="button"
+                onClick={() => handleStepZoom(0.25)}
+                disabled={zoom >= 4}
+                aria-label="Zoom in"
+                title="Zoom In"
+                className={`h-7 w-7 inline-flex items-center justify-center transition-colors cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed ${
+                  isLightStage ? 'hover:bg-slate-200/80' : 'hover:bg-white/[0.08]'
+                }`}
+              >
+                <Plus className="w-3.5 h-3.5" />
+              </button>
 
-          {/* U7: 74HC08N (Quad AND Gate) */}
-          <DipIc
-            x={730}
-            y={548}
-            pins={14}
-            designator="U7"
-            partNumber="74HC08N"
-            subtitle="QUAD AND"
-            powered={state.powerOn}
-            onHover={setProbe}
-            probeDetail="U7A/B: Dir clock gate · U7C: H_IS_1 (H0·/H3) · U7D: OVER_100 (H_IS_1·U0, 101-only)"
-          />
+              <span
+                className={`h-4 w-[1px] ${isLightStage ? 'bg-slate-300' : 'bg-white/[0.10]'}`}
+                aria-hidden="true"
+              />
 
-          {/* U9: 74HC32N (Quad OR Gate) */}
-          <DipIc
-            x={888}
-            y={548}
-            pins={14}
-            designator="U9"
-            partNumber="74HC32N"
-            subtitle="QUAD OR"
-            powered={state.powerOn}
-            onHover={setProbe}
-            probeDetail="U9A: MR_ALL = MR_AUTO OR RST_PULSE → drives MR (Pin 14) on U4, U5, U6"
-          />
+              <button
+                type="button"
+                onClick={handleFitBoard}
+                title="Fit Board to Stage [0]"
+                className={`h-7 px-2 inline-flex items-center gap-1 font-mono text-[10.5px] transition-colors cursor-pointer ${
+                  isLightStage ? 'hover:bg-slate-200/80 text-slate-700' : 'hover:bg-white/[0.08] text-slate-300'
+                }`}
+              >
+                <Scan className="w-3 h-3" />
+                <span>Fit</span>
+                <span className={isLightStage ? 'text-slate-400' : 'text-slate-500'}>[0]</span>
+              </button>
 
-          {/* Pulse stretcher diodes & passives (D1, D2, R30, R31, C7, C8) */}
-          <g transform="translate(1030, 530)">
-            <text x={28} y={-8} textAnchor="middle" fill="#94A3B8" fontSize={7.8} fontFamily="IBM Plex Mono, monospace">
-              1µs WRAP RC
-            </text>
-            {/* D1 1N4148 */}
-            <line x1={6} y1={10} x2={48} y2={10} stroke="#CBD5E1" strokeWidth={1.5} />
-            <rect x={16} y={6.5} width={22} height={7} rx={2} fill="#EA580C" stroke="#7C2D12" strokeWidth={0.7} />
-            <rect x={32} y={6.5} width={3.5} height={7} fill="#0F172A" />
-            <text x={27} y={24} textAnchor="middle" fill="#E2E8F0" fontSize={7.2} fontFamily="IBM Plex Mono, monospace">
-              D1 1N4148
-            </text>
-            {/* D2 1N4148 */}
-            <line x1={6} y1={40} x2={48} y2={40} stroke="#CBD5E1" strokeWidth={1.5} />
-            <rect x={16} y={36.5} width={22} height={7} rx={2} fill="#EA580C" stroke="#7C2D12" strokeWidth={0.7} />
-            <rect x={32} y={36.5} width={3.5} height={7} fill="#0F172A" />
-            <text x={27} y={54} textAnchor="middle" fill="#E2E8F0" fontSize={7.2} fontFamily="IBM Plex Mono, monospace">
-              D2 1N4148
-            </text>
-            {/* C7 / C8 1nF + R30 / R31 1k */}
-            <ellipse cx={16} cy={74} rx={8} ry={4.8} fill="#D97706" stroke="#FDE68A" strokeWidth={0.7} />
-            <ellipse cx={40} cy={74} rx={8} ry={4.8} fill="#D97706" stroke="#FDE68A" strokeWidth={0.7} />
-            <text x={28} y={88} textAnchor="middle" fill="#E2E8F0" fontSize={7.2} fontFamily="IBM Plex Mono, monospace">
-              C7,C8 1nF · R30,31
-            </text>
-          </g>
-        </svg>
+              <span
+                className={`h-4 w-[1px] ${isLightStage ? 'bg-slate-300' : 'bg-white/[0.10]'}`}
+                aria-hidden="true"
+              />
+
+              <button
+                type="button"
+                onClick={handleToggleFullscreen}
+                aria-label={isFullscreen ? 'Exit fullscreen' : 'Fullscreen workbench'}
+                title={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen Workbench'}
+                className={`h-7 w-7 inline-flex items-center justify-center transition-colors cursor-pointer ${
+                  isLightStage ? 'hover:bg-slate-200/80' : 'hover:bg-white/[0.08]'
+                }`}
+              >
+                {isFullscreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+              </button>
+            </div>
+          </div>
+        </div>
 
         {/* Bottom Logic Probe Hover Readout Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 bg-[#0D1119] border-t border-slate-800 text-xs font-mono">
+        <div className="flex flex-wrap items-center justify-between gap-4 px-4 py-2 bg-[#11151E] border-t border-white/[0.08] text-xs">
           <div className="flex items-center gap-3 min-w-0">
-            <span className="text-slate-500 shrink-0">PROBE</span>
+            <span className="type-micro text-slate-500 shrink-0">{isAr ? 'المجس' : 'PROBE'}</span>
+            <span className="hairline-sep" aria-hidden="true" />
             {probe ? (
-              <span className="text-slate-200 truncate">
+              <span className="text-slate-200 truncate font-mono tabular-nums" dir="ltr">
                 <strong className="text-amber-400 font-semibold">{probe.net}</strong>
                 <span className="mx-2 text-slate-600">·</span>
                 <span
@@ -1393,24 +2378,33 @@ export const PcbCanvas: React.FC<PcbCanvasProps> = ({
                   }
                 >
                   {probe.signal === 'HIGH'
-                    ? '5.0V HIGH'
+                    ? '5.00V HIGH'
                     : probe.signal === 'LOW'
-                      ? '0.0V LOW'
+                      ? '0.00V LOW'
                       : probe.signal === 'CLK'
                         ? 'ACTIVE CLK'
-                        : '0V OFF'}
+                        : '0.00V OFF'}
                 </span>
                 <span className="mx-2 text-slate-600">·</span>
                 <span className="text-slate-400">{probe.detail}</span>
               </span>
             ) : (
               <span className="text-slate-400 truncate">
-                Hover any copper trace or IC package to inspect live voltage · Click switches, buttons, or RV1 directly on PCB
+                {isAr ? (
+                  <>
+                    مرّر المؤشر للفحص · عجلة الفأرة للتكبير (<span className="tech-ltr">1x–4x</span>) · اضغط{' '}
+                    <span className="tech-ltr text-slate-300">SW1–SW3 / RV1</span> مباشرة على اللوحة
+                  </>
+                ) : (
+                  'Hover any trace or part to probe · Scroll wheel to zoom (1x–4x) · Drag to pan · Click SW1–SW3, BTN_CLK, BTN_RST, or RV1'
+                )}
               </span>
             )}
           </div>
-          <div className="flex items-center gap-4 shrink-0 text-[11px] text-slate-400">
-            <span>Last event: <span className="text-slate-200">{state.lastEvent}</span></span>
+          <div className="flex items-center gap-3 shrink-0 text-[11px] font-mono text-slate-400" dir="ltr">
+            <span className="text-slate-500 uppercase tracking-wider">Event</span>
+            <span className="hairline-sep" aria-hidden="true" />
+            <span className="text-slate-200 truncate max-w-[340px]">{state.lastEvent}</span>
           </div>
         </div>
       </div>

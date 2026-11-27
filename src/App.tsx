@@ -1,5 +1,5 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Download } from 'lucide-react';
+import { Download, Play } from 'lucide-react';
 import {
   CircuitState,
   createInitialScopeHistory,
@@ -8,7 +8,18 @@ import {
 } from './engine/circuitEngine';
 import { PcbCanvas } from './components/PcbCanvas';
 import { ControlDeck } from './components/ControlDeck';
+import { AcademyLogoMark, useAcademyBrand } from './components/AcademyLogo';
+import type { ManualScenarioId } from './components/ProjectManualView';
+import { UiLocale, readStoredLocale, writeStoredLocale } from './utils/i18n';
 
+const INTRO_SESSION_KEY = 'bcd_intro_3d_seen_v1';
+
+const IntroSequence3D = lazy(() =>
+  import('./components/IntroSequence3D').then((m) => ({ default: m.IntroSequence3D }))
+);
+const ProjectManualView = lazy(() =>
+  import('./components/ProjectManualView').then((m) => ({ default: m.ProjectManualView }))
+);
 const LogicProbeView = lazy(() =>
   import('./components/LogicProbeView').then((m) => ({ default: m.LogicProbeView }))
 );
@@ -22,11 +33,49 @@ const KicadExportView = lazy(() =>
   import('./components/KicadExportView').then((m) => ({ default: m.KicadExportView }))
 );
 
-type WorkspaceTab = 'simulator' | 'probe' | 'bom' | 'netlist' | 'kicad';
+type WorkspaceTab = 'simulator' | 'manual' | 'probe' | 'docs' | 'kicad';
 
 export default function App() {
+  const { brand } = useAcademyBrand();
+  const [showIntro, setShowIntro] = useState<boolean>(() => {
+    try {
+      return window.sessionStorage.getItem(INTRO_SESSION_KEY) !== '1';
+    } catch {
+      return true;
+    }
+  });
+  const [introRunKey, setIntroRunKey] = useState<number>(0);
   const [activeTab, setActiveTab] = useState<WorkspaceTab>('simulator');
-  const [showTraces, setShowTraces] = useState<boolean>(true);
+  const [docsSubTab, setDocsSubTab] = useState<'bom' | 'netlist'>('bom');
+  const [showTraces, setShowTraces] = useState<boolean>(false);
+  const [showLabels, setShowLabels] = useState<boolean>(false);
+  const [manualDocked, setManualDocked] = useState<boolean>(false);
+  const [pcbSpotlight, setPcbSpotlight] = useState<{ refs: string[]; label: string } | null>(null);
+  const [locale, setLocale] = useState<UiLocale>(() => readStoredLocale());
+
+  const handleIntroComplete = useCallback(() => {
+    try {
+      window.sessionStorage.setItem(INTRO_SESSION_KEY, '1');
+    } catch {
+      // Ignore storage restrictions
+    }
+    setShowIntro(false);
+  }, []);
+
+  const handleReplayIntro = useCallback(() => {
+    setIntroRunKey((k) => k + 1);
+    setShowIntro(true);
+  }, []);
+
+  const handleSetLocale = useCallback((next: UiLocale) => {
+    setLocale(next);
+    writeStoredLocale(next);
+  }, []);
+
+  useEffect(() => {
+    document.documentElement.lang = locale;
+    document.documentElement.dir = locale === 'ar' ? 'rtl' : 'ltr';
+  }, [locale]);
 
   const [state, setState] = useState<CircuitState>(() => ({
     powerOn: true,
@@ -326,8 +375,84 @@ export default function App() {
     void import('./utils/kicadExporter').then((m) => m.downloadKicadProjectZip());
   }, []);
 
-  // Keyboard shortcuts
+  const handleSpotlightRefs = useCallback((refs: string[], label: string) => {
+    setPcbSpotlight({ refs, label });
+    setActiveTab((prev) => {
+      if (prev === 'manual') {
+        setManualDocked(true);
+      }
+      return 'simulator';
+    });
+  }, []);
+
+  const handleToggleManualDock = useCallback(() => {
+    if (activeTab === 'manual') {
+      setManualDocked(true);
+      setActiveTab('simulator');
+    } else if (manualDocked) {
+      setManualDocked(false);
+      setActiveTab('manual');
+    } else {
+      setManualDocked(true);
+      setActiveTab('simulator');
+    }
+  }, [activeTab, manualDocked]);
+
+  const handleLaunchManualScenario = useCallback(
+    (scenario: ManualScenarioId) => {
+      if (scenario === 'open_probe') {
+        setActiveTab('probe');
+        return;
+      }
+      if (scenario === 'open_kicad') {
+        setActiveTab('kicad');
+        return;
+      }
+      setActiveTab('simulator');
+      if (scenario === 'power_on_reset') {
+        setState((prev) => ({ ...prev, powerOn: true }));
+        handleResetClick();
+      } else if (scenario === 'manual_debounce') {
+        setState((prev) => ({
+          ...prev,
+          powerOn: true,
+          modeAuto: false,
+          clkManualLevel: false,
+          clkMainLevel: false,
+          lastEvent: 'Manual Step Mode active — press BTN_CLK or Spacebar to watch U2A Schmitt debounce',
+        }));
+      } else if (scenario === 'up_wrap_100') {
+        setState((prev) => ({
+          ...prev,
+          powerOn: true,
+          modeAuto: true,
+          dirUp: true,
+          freqHz: 1.5,
+          hundreds: 0,
+          tens: 9,
+          units: 9,
+          lastEvent: 'Preset 099 (UP + AUTO) — watch 099 → 100 → OVER_100 MR_ALL → 000',
+        }));
+      } else if (scenario === 'down_wrap_000') {
+        setState((prev) => ({
+          ...prev,
+          powerOn: true,
+          modeAuto: true,
+          dirUp: false,
+          freqHz: 1.5,
+          hundreds: 0,
+          tens: 0,
+          units: 0,
+          lastEvent: 'Preset 000 (DOWN + AUTO) — watch 000 → /PL_ALL → 100 → 099',
+        }));
+      }
+    },
+    [handleResetClick]
+  );
+
+  // Keyboard shortcuts (paused while 3D opening sequence is playing)
   useEffect(() => {
+    if (showIntro) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
       if (e.code === 'Space' && !e.repeat) {
@@ -337,43 +462,80 @@ export default function App() {
         handleResetClick();
       } else if (e.key === 't' || e.key === 'T') {
         setShowTraces((v) => !v);
+      } else if (e.key === 'l' || e.key === 'L') {
+        setShowLabels((v) => !v);
       } else if (e.key === 'p' || e.key === 'P') {
         handleTogglePower();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleManualStepClick, handleResetClick, handleTogglePower]);
+  }, [showIntro, handleManualStepClick, handleResetClick, handleTogglePower]);
 
   const signals = useMemo(() => deriveCircuitSignals(state), [state]);
 
-  const navItems: Array<{ id: WorkspaceTab; label: string }> = [
-    { id: 'simulator', label: 'PCB Simulator' },
-    { id: 'probe', label: 'Logic Probe' },
-    { id: 'bom', label: 'Bill of Materials' },
-    { id: 'netlist', label: 'Pin-by-Pin Netlist' },
-    { id: 'kicad', label: 'KiCad Export' },
+  const isAr = locale === 'ar';
+
+  const navItems: Array<{ id: WorkspaceTab; labelEn: string; labelAr: string }> = [
+    { id: 'simulator', labelEn: 'PCB Simulator', labelAr: 'محاكي اللوحة' },
+    { id: 'manual', labelEn: 'Project Manual', labelAr: 'دليل المشروع' },
+    { id: 'probe', labelEn: 'Logic Probe', labelAr: 'فاحص المنطق' },
+    { id: 'docs', labelEn: 'BOM & Netlist', labelAr: 'المكونات والشبكة' },
+    { id: 'kicad', labelEn: 'KiCad Export', labelAr: 'تصدير KiCad' },
   ];
 
   return (
-    <div className="min-h-screen flex flex-col workbench-grid text-slate-100">
-      {/* Strict 3-Zone Top Bar Contract */}
-      <header className="sticky top-0 z-30 flex items-center justify-between gap-8 px-6 py-3.5 bg-[#0E131D]/95 backdrop-blur-sm border-b border-slate-800">
-        {/* Zone 1: Compact stacked brand wordmark */}
+    <div
+      dir={isAr ? 'rtl' : 'ltr'}
+      className={`min-h-screen flex flex-col workbench-grid text-slate-100 ${isAr ? 'font-arabic' : ''}`}
+    >
+      {/* Cinematic 3D Hardware-Launch Opening Sequence */}
+      {showIntro && (
+        <Suspense
+          fallback={
+            <div className="fixed inset-0 z-50 bg-[#06090F] flex items-center justify-center">
+              <span className="font-mono text-[11px] uppercase tracking-[0.18em] text-slate-500">
+                Initializing 3D Stage…
+              </span>
+            </div>
+          }
+        >
+          <IntroSequence3D
+            key={introRunKey}
+            logoDataUrl={brand.logoDataUrl}
+            academyNameEn={brand.nameEn}
+            academyNameAr={brand.nameAr}
+            onComplete={handleIntroComplete}
+          />
+        </Suspense>
+      )}
+
+      {/* Swiss Industrial 3-Zone Top Bar */}
+      <header className="sticky top-0 z-30 flex items-center justify-between gap-8 px-6 py-3 bg-[#0E131D]/95 backdrop-blur-sm border-b border-slate-800/90">
+        {/* Zone 1: Academy Emblem + Brand Wordmark */}
         <button
           type="button"
           onClick={() => setActiveTab('simulator')}
-          className="flex flex-col items-start leading-tight text-left group shrink-0 cursor-pointer"
+          className="flex items-center gap-3 text-start group shrink-0 cursor-pointer"
         >
-          <span className="text-sm font-bold tracking-tight text-slate-100 group-hover:text-amber-400 transition-colors whitespace-nowrap">
-            BCD Counter Project
-          </span>
-          <span className="text-[11px] font-medium text-slate-400 whitespace-nowrap">
-            Muhammad Mahran (TH-3)
+          <AcademyLogoMark logoDataUrl={brand.logoDataUrl} size="sm" alt={brand.nameEn} />
+          <span className="flex flex-col items-start leading-tight">
+            <span className="font-display text-[15px] font-semibold tracking-tight text-slate-100 group-hover:text-amber-400 transition-colors whitespace-nowrap">
+              {isAr ? 'مشروع العدّاد العشري' : 'BCD Counter Project'}
+            </span>
+            <span className="text-[11px] font-mono tabular-nums text-slate-400 whitespace-nowrap">
+              {isAr ? (
+                <>
+                  محمد مهران <span className="tech-ltr">(TH-3)</span>
+                </>
+              ) : (
+                'Muhammad Mahran · TH-3'
+              )}
+            </span>
           </span>
         </button>
 
-        {/* Zone 2: 4 clean single-line navigation links */}
+        {/* Zone 2: 5 clean single-line navigation links */}
         <nav aria-label="Primary sections" className="flex items-center gap-6 overflow-x-auto">
           {navItems.map((item) => {
             const active = activeTab === item.id;
@@ -382,27 +544,63 @@ export default function App() {
                 key={item.id}
                 type="button"
                 onClick={() => setActiveTab(item.id)}
-                className={`py-1 text-sm font-medium border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`type-control py-1.5 border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   active
-                    ? 'text-amber-400 border-amber-400'
+                    ? 'text-amber-400 border-amber-400 font-semibold'
                     : 'text-slate-400 border-transparent hover:text-slate-100'
                 }`}
               >
-                {item.label}
+                {isAr ? item.labelAr : item.labelEn}
               </button>
             );
           })}
         </nav>
 
-        {/* Zone 3: 1 primary action */}
-        <div className="flex items-center shrink-0">
+        {/* Zone 3: Replay 3D Intro + Language Switch + Primary Action */}
+        <div className="flex items-center gap-3.5 shrink-0">
+          <button
+            type="button"
+            onClick={handleReplayIntro}
+            title={isAr ? 'إعادة تشغيل العرض ثلاثي الأبعاد' : 'Replay 3D Hardware Launch Intro'}
+            className="type-control hidden md:inline-flex items-center gap-1.5 text-slate-400 hover:text-amber-300 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <Play className="w-3 h-3 shrink-0" />
+            <span>{isAr ? 'إعادة العرض 3D' : 'Replay 3D Intro'}</span>
+          </button>
+
+          <span className="hairline-sep h-4 hidden md:inline-block" aria-hidden="true" />
+
+          <div className="flex items-center gap-2 text-xs" role="group" aria-label="Interface language">
+            <button
+              type="button"
+              onClick={() => handleSetLocale('en')}
+              className={`type-control transition-colors cursor-pointer whitespace-nowrap ${
+                !isAr ? 'text-amber-400 font-semibold' : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              EN
+            </button>
+            <span className="hairline-sep" aria-hidden="true" />
+            <button
+              type="button"
+              onClick={() => handleSetLocale('ar')}
+              className={`type-control font-arabic transition-colors cursor-pointer whitespace-nowrap ${
+                isAr ? 'text-amber-400 font-semibold' : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              عربي
+            </button>
+          </div>
+
+          <span className="hairline-sep h-5 hidden sm:inline-block" aria-hidden="true" />
+
           <button
             type="button"
             onClick={handleDownloadKicadZip}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-md text-xs font-semibold bg-amber-500 text-slate-950 hover:bg-amber-400 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="type-control inline-flex items-center gap-2 px-4 py-2 rounded-md font-semibold bg-amber-500 text-slate-950 hover:bg-amber-400 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Download className="w-3.5 h-3.5 shrink-0" />
-            Download KiCad ZIP
+            <span>{isAr ? 'تحميل ملفات KiCad' : 'Download KiCad ZIP'}</span>
           </button>
         </div>
       </header>
@@ -410,13 +608,23 @@ export default function App() {
       {/* Main Workspace */}
       <main className="flex-1 w-full">
         {activeTab === 'simulator' && (
-          <div className="max-w-[1520px] mx-auto px-5 py-5 flex flex-col xl:flex-row gap-5 items-start">
-            {/* Primary Visual Anchor: Realistic Top-Down 2D PCB */}
-            <div className="flex-1 min-w-0 w-full">
+          <div
+            className={`${
+              manualDocked ? 'max-w-[1640px]' : 'max-w-[1440px]'
+            } mx-auto px-5 py-4 flex flex-col xl:flex-row gap-5 items-start`}
+          >
+            {/* Primary Visual Anchor: Hardware Photography Stage + Machined Instrument Rack */}
+            <div className="flex-1 min-w-0 w-full flex flex-col gap-3.5">
               <PcbCanvas
                 state={state}
                 signals={signals}
                 showTraces={showTraces}
+                showLabels={showLabels}
+                onToggleLabels={() => setShowLabels((v) => !v)}
+                locale={locale}
+                spotlightRefs={pcbSpotlight?.refs}
+                spotlightLabel={pcbSpotlight?.label ?? null}
+                onClearSpotlight={() => setPcbSpotlight(null)}
                 onTogglePower={handleTogglePower}
                 onToggleMode={handleToggleMode}
                 onToggleDir={handleToggleDir}
@@ -426,38 +634,117 @@ export default function App() {
                 onResetRelease={handleResetRelease}
                 onChangeFreq={handleChangeFreq}
               />
+
+              <ControlDeck
+                state={state}
+                signals={signals}
+                showTraces={showTraces}
+                showLabels={showLabels}
+                compact={manualDocked}
+                locale={locale}
+                onToggleTraces={() => setShowTraces((v) => !v)}
+                onToggleLabels={() => setShowLabels((v) => !v)}
+                onTogglePower={handleTogglePower}
+                onToggleMode={handleToggleMode}
+                onToggleDir={handleToggleDir}
+                onChangeFreq={handleChangeFreq}
+                onManualStepClick={handleManualStepClick}
+                onResetClick={handleResetClick}
+                onJumpToValue={handleJumpToValue}
+                onChangeDisplayColor={handleChangeDisplayColor}
+              />
             </div>
 
-            {/* Right Precision Control & Telemetry Deck */}
-            <ControlDeck
-              state={state}
-              signals={signals}
-              showTraces={showTraces}
-              onToggleTraces={() => setShowTraces((v) => !v)}
-              onTogglePower={handleTogglePower}
-              onToggleMode={handleToggleMode}
-              onToggleDir={handleToggleDir}
-              onChangeFreq={handleChangeFreq}
-              onManualStepClick={handleManualStepClick}
-              onResetClick={handleResetClick}
-              onJumpToValue={handleJumpToValue}
-              onChangeDisplayColor={handleChangeDisplayColor}
-            />
+            {/* Optional Docked 420px Split-View Project Monograph */}
+            {manualDocked && (
+              <Suspense
+                fallback={
+                  <div className="w-full xl:w-[420px] shrink-0 p-6 type-micro text-slate-400 border border-slate-800 rounded-md bg-[#0D1119]">
+                    {isAr ? 'جارٍ تحميل الدليل…' : 'Loading docked monograph…'}
+                  </div>
+                }
+              >
+                <ProjectManualView
+                  mode="docked"
+                  liveState={state}
+                  locale={locale}
+                  onChangeLocale={handleSetLocale}
+                  onLaunchScenario={handleLaunchManualScenario}
+                  onSpotlightRefs={handleSpotlightRefs}
+                  onToggleDock={handleToggleManualDock}
+                  onCloseDock={() => setManualDocked(false)}
+                />
+              </Suspense>
+            )}
           </div>
         )}
 
         {activeTab !== 'simulator' && (
           <Suspense
             fallback={
-              <div className="max-w-[1360px] mx-auto px-6 py-12 text-xs font-mono text-slate-400">
-                Loading workspace module…
+              <div className="max-w-[1360px] mx-auto px-6 py-12 type-micro text-slate-400">
+                {isAr ? 'جارٍ تحميل وحدة العمل…' : 'Loading workspace module…'}
               </div>
             }
           >
-            {activeTab === 'probe' && <LogicProbeView state={state} signals={signals} />}
-            {activeTab === 'bom' && <BomView />}
-            {activeTab === 'netlist' && <NetlistView />}
-            {activeTab === 'kicad' && <KicadExportView />}
+            {activeTab === 'manual' && (
+              <ProjectManualView
+                mode="full"
+                liveState={state}
+                locale={locale}
+                onChangeLocale={handleSetLocale}
+                onLaunchScenario={handleLaunchManualScenario}
+                onSpotlightRefs={handleSpotlightRefs}
+                onToggleDock={handleToggleManualDock}
+              />
+            )}
+            {activeTab === 'probe' && <LogicProbeView state={state} signals={signals} locale={locale} />}
+            {activeTab === 'docs' && (
+              <div>
+                <div className="max-w-[1360px] mx-auto px-6 pt-6 flex items-center gap-4 border-b border-slate-800/80 pb-3">
+                  <div
+                    role="tablist"
+                    aria-label="Hardware documentation view"
+                    className="inline-flex items-center gap-6"
+                  >
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={docsSubTab === 'bom'}
+                      onClick={() => setDocsSubTab('bom')}
+                      className={`type-control pb-2 -mb-3.5 border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
+                        docsSubTab === 'bom'
+                          ? 'border-amber-400 text-amber-400 font-semibold'
+                          : 'border-transparent text-slate-400 hover:text-slate-100'
+                      }`}
+                    >
+                      {isAr ? (
+                        <>
+                          قائمة المكونات (<span className="tech-ltr">85</span> قطعة)
+                        </>
+                      ) : (
+                        'Bill of Materials (85 Parts)'
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={docsSubTab === 'netlist'}
+                      onClick={() => setDocsSubTab('netlist')}
+                      className={`type-control pb-2 -mb-3.5 border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
+                        docsSubTab === 'netlist'
+                          ? 'border-amber-400 text-amber-400 font-semibold'
+                          : 'border-transparent text-slate-400 hover:text-slate-100'
+                      }`}
+                    >
+                      {isAr ? 'شبكة التوصيلات طرفاً بطرف' : 'Pin-by-Pin Netlist'}
+                    </button>
+                  </div>
+                </div>
+                {docsSubTab === 'bom' ? <BomView locale={locale} /> : <NetlistView locale={locale} />}
+              </div>
+            )}
+            {activeTab === 'kicad' && <KicadExportView locale={locale} />}
           </Suspense>
         )}
       </main>

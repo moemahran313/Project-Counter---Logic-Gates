@@ -1,8 +1,10 @@
 @import "tailwindcss";
 
 @theme {
-  --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-display: "Space Grotesk", "IBM Plex Sans Arabic", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-sans: "Inter", "IBM Plex Sans Arabic", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --font-arabic: "IBM Plex Sans Arabic", "Inter", sans-serif;
 }
 
 @layer base {
@@ -10,22 +12,153 @@
     font-family: var(--font-sans);
     background-color: #0B0E14;
     color: #F1F5F9;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
   }
+
+  /* Enforce strict tabular-nums across all monospace telemetry, codes, and datasheet tables */
+  code,
+  pre,
+  kbd,
+  samp,
+  .font-mono,
+  table td,
+  table th {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* ==================== SWISS INDUSTRIAL TYPOGRAPHIC SCALE ==================== */
+.font-display {
+  font-family: var(--font-display);
+  letter-spacing: -0.025em;
+}
+
+[dir="rtl"] .font-display,
+.font-arabic .font-display {
+  font-family: var(--font-arabic);
+  letter-spacing: 0;
+}
+
+.font-arabic {
+  font-family: var(--font-arabic);
+  letter-spacing: 0.005em;
+}
+
+/* Micro-Label: 10.5px, uppercase, tracking 0.12em, monospace */
+.type-micro {
+  font-family: var(--font-mono);
+  font-size: 0.6875rem; /* 11px */
+  line-height: 1.35;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  font-variant-numeric: tabular-nums;
+}
+
+[dir="rtl"] .type-micro.font-arabic,
+.font-arabic .type-micro-ar {
+  font-family: var(--font-arabic);
+  text-transform: none;
+  letter-spacing: 0.01em;
+  font-size: 0.72rem;
+}
+
+/* UI Control: 12px–13px crisp single-line affordance */
+.type-control {
+  font-size: 0.78125rem; /* 12.5px */
+  line-height: 1.25;
+  font-weight: 500;
+}
+
+/* Body Copy: 14px–15px, relaxed editorial reading rhythm */
+.type-body {
+  font-size: 0.90625rem; /* 14.5px */
+  line-height: 1.68;
+}
+
+[dir="rtl"] .type-body,
+.type-body-ar {
+  font-family: var(--font-arabic);
+  font-size: 0.9375rem; /* 15px */
+  line-height: 1.85;
+  letter-spacing: 0.005em;
+}
+
+/* Section Heading: 18px–22px, tight Space Grotesk display tracking */
+.type-section {
+  font-family: var(--font-display);
+  font-size: 1.25rem; /* 20px */
+  line-height: 1.3;
+  letter-spacing: -0.025em;
+  font-weight: 600;
+  text-wrap: balance;
+}
+
+[dir="rtl"] .type-section,
+.type-section-ar {
+  font-family: var(--font-arabic);
+  letter-spacing: 0;
+  line-height: 1.45;
+}
+
+/* Page Title: 26px–32px, bold display header */
+.type-page-title {
+  font-family: var(--font-display);
+  font-size: clamp(1.625rem, 2.2vw, 2rem); /* 26px–32px */
+  line-height: 1.18;
+  letter-spacing: -0.025em;
+  font-weight: 700;
+  text-wrap: balance;
+}
+
+[dir="rtl"] .type-page-title,
+.type-page-title-ar {
+  font-family: var(--font-arabic);
+  letter-spacing: 0;
+  line-height: 1.35;
+}
+
+/* Hero Telemetry: 36px–48px tabular monospace instrument readout */
+.type-hero-telemetry {
+  font-family: var(--font-mono);
+  font-size: clamp(2.25rem, 3vw, 2.875rem); /* 36px–46px */
+  line-height: 1;
+  letter-spacing: -0.03em;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Isolated LTR technical spans inside RTL Arabic prose so formulas & IC designators never invert */
+.tech-ltr {
+  direction: ltr;
+  unicode-bidi: isolate;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Hairline vertical key-value divider */
+.hairline-sep {
+  display: inline-block;
+  width: 1px;
+  height: 0.85em;
+  background-color: rgba(148, 163, 184, 0.28);
+  vertical-align: -0.1em;
 }
 
 .workbench-grid {
   background-color: #0B0E14;
   background-image:
-    linear-gradient(to right, rgba(148, 163, 184, 0.045) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(148, 163, 184, 0.045) 1px, transparent 1px);
-  background-size: 28px 28px;
+    linear-gradient(to right, rgba(148, 163, 184, 0.04) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(148, 163, 184, 0.04) 1px, transparent 1px);
+  background-size: 32px 32px;
 }
 
 input[type="range"].bench-slider {
   -webkit-appearance: none;
   appearance: none;
-  height: 6px;
-  border-radius: 3px;
+  height: 4px;
+  border-radius: 2px;
   background: #1E293B;
   outline: none;
 }
@@ -33,9 +166,9 @@ input[type="range"].bench-slider {
 input[type="range"].bench-slider::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
-  width: 16px;
-  height: 16px;
-  border-radius: 3px;
+  width: 14px;
+  height: 14px;
+  border-radius: 2px;
   background: #F59E0B;
   border: 2px solid #0B0E14;
   cursor: pointer;
@@ -47,9 +180,9 @@ input[type="range"].bench-slider::-webkit-slider-thumb:hover {
 }
 
 input[type="range"].bench-slider::-moz-range-thumb {
-  width: 16px;
-  height: 16px;
-  border-radius: 3px;
+  width: 14px;
+  height: 14px;
+  border-radius: 2px;
   background: #F59E0B;
   border: 2px solid #0B0E14;
   cursor: pointer;
@@ -73,3 +206,118 @@ input[type="range"].bench-slider::-moz-range-thumb {
     animation: none;
   }
 }
+
+@keyframes spotlightPulse {
+  0%, 100% {
+    stroke-opacity: 0.95;
+  }
+  50% {
+    stroke-opacity: 0.45;
+  }
+}
+
+.pcb-spotlight-ring {
+  animation: spotlightPulse 1.3s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pcb-spotlight-ring {
+    animation: none;
+  }
+}
+
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 14mm 15mm;
+  }
+
+  header,
+  nav,
+  aside,
+  .no-print {
+    display: none !important;
+  }
+
+  html,
+  body,
+  #root,
+  main,
+  .workbench-grid {
+    background: #ffffff !important;
+    background-image: none !important;
+    color: #0f172a !important;
+    height: auto !important;
+    overflow: visible !important;
+  }
+
+  .print-surface {
+    background: #ffffff !important;
+    border-color: #cbd5e1 !important;
+    color: #0f172a !important;
+    box-shadow: none !important;
+  }
+
+  .print-recessed {
+    background: #f8fafc !important;
+    border-color: #cbd5e1 !important;
+    color: #0f172a !important;
+  }
+
+  .print-ink {
+    color: #0f172a !important;
+  }
+
+  .print-muted {
+    color: #334155 !important;
+  }
+
+  .print-chapter-num {
+    color: #cbd5e1 !important;
+  }
+
+  .print-avoid-break {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  h1,
+  h2,
+  h3 {
+    break-after: avoid;
+    page-break-after: avoid;
+    color: #0f172a !important;
+  }
+
+  table {
+    border-collapse: collapse !important;
+    width: 100% !important;
+  }
+
+  thead {
+    display: table-header-group;
+  }
+
+  tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  th,
+  td {
+    border-color: #cbd5e1 !important;
+    color: #0f172a !important;
+    background: transparent !important;
+  }
+
+  .print-bit-one {
+    color: #047857 !important;
+    font-weight: 700 !important;
+  }
+
+  .print-bit-zero {
+    color: #94a3b8 !important;
+  }
+}
+
+

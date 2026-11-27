@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Download, Search } from 'lucide-react';
 import { BOM_ITEMS, BomItem, generateBomCsv } from '../data/hardwareData';
+import type { UiLocale } from '../utils/i18n';
 
 const CATEGORIES: Array<'All' | BomItem['category']> = [
   'All',
@@ -12,7 +13,12 @@ const CATEGORIES: Array<'All' | BomItem['category']> = [
   'Diode & Power',
 ];
 
-export const BomView: React.FC = () => {
+interface BomViewProps {
+  locale?: UiLocale;
+}
+
+export const BomView: React.FC<BomViewProps> = ({ locale = 'en' }) => {
+  const isAr = locale === 'ar';
   const [category, setCategory] = useState<'All' | BomItem['category']>('All');
   const [query, setQuery] = useState('');
 
@@ -47,36 +53,50 @@ export const BomView: React.FC = () => {
   };
 
   return (
-    <div className="max-w-[1360px] mx-auto px-6 py-6 flex flex-col gap-6">
+    <div
+      dir={isAr ? 'rtl' : 'ltr'}
+      className={`max-w-[1360px] mx-auto px-6 py-8 flex flex-col gap-6 ${isAr ? 'font-arabic' : ''}`}
+    >
       {/* Header */}
-      <div className="flex flex-wrap items-end justify-between gap-4 pb-5 border-b border-slate-800">
-        <div>
-          <h1 className="text-xl font-semibold text-slate-100">Bill of Materials (BOM)</h1>
-          <p className="mt-1 text-sm text-slate-400">
-            Production-ready discrete 5V 74HC CMOS parts list with exact quantities, packages, and decoupling capacitors.
+      <div className="flex flex-wrap items-end justify-between gap-4 pb-6 border-b border-slate-800/90">
+        <div className="flex flex-col gap-1.5">
+          <span className={`type-micro text-amber-400 ${isAr ? 'font-arabic' : ''}`}>
+            {isAr ? 'وثيقة التصنيع · 85 قطعة THT' : 'Manufacturing Datasheet · 85 THT Parts'}
+          </span>
+          <h1 className="type-page-title text-slate-100">
+            {isAr ? 'قائمة المكونات الكاملة (BOM)' : 'Bill of Materials (BOM)'}
+          </h1>
+          <p className="type-body text-slate-400 max-w-2xl">
+            {isAr ? (
+              <>
+                قائمة القطع الجاهزة للتصنيع لدائرة <span className="tech-ltr text-slate-200">5V 74HC CMOS</span> بالكميات الدقيقة وأنماط التغليف ومكثفات العزل.
+              </>
+            ) : (
+              'Production-ready discrete 5V 74HC CMOS parts list with exact quantities, packages, and local decoupling capacitors.'
+            )}
           </p>
         </div>
         <button
           type="button"
           onClick={handleDownloadCsv}
-          className="inline-flex items-center gap-2 px-4 py-2 rounded-md text-xs font-semibold bg-amber-500 text-slate-950 hover:bg-amber-400 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          className="type-control inline-flex items-center gap-2 px-4 py-2 rounded-sm font-semibold bg-amber-500 text-slate-950 hover:bg-amber-400 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
         >
           <Download className="w-3.5 h-3.5" />
-          Download BOM CSV
+          <span>{isAr ? 'تحميل ملف BOM CSV' : 'Download BOM CSV'}</span>
         </button>
       </div>
 
       {/* Filter Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <div className="flex flex-wrap items-center gap-1 p-1 bg-[#111620] border border-slate-800 rounded-md">
+        <div className="flex flex-wrap items-center gap-1 p-1 bg-[#111620] border border-slate-800/90 rounded-sm">
           {CATEGORIES.map((cat) => (
             <button
               key={cat}
               type="button"
               onClick={() => setCategory(cat)}
-              className={`px-3 py-1.5 text-xs font-medium rounded-sm transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`type-control px-3 py-1.5 rounded-[2px] transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 category === cat
-                  ? 'bg-slate-800 text-amber-400'
+                  ? 'bg-slate-800 text-amber-400 font-semibold'
                   : 'text-slate-400 hover:text-slate-200'
               }`}
             >
@@ -85,40 +105,40 @@ export const BomView: React.FC = () => {
           ))}
         </div>
 
-        <div className="flex items-center gap-4">
+        <div className="flex flex-wrap items-center gap-4">
           <div className="relative">
-            <Search className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
+            <Search className="w-3.5 h-3.5 text-slate-500 absolute start-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Filter designator or part..."
-              className="pl-8 pr-3 py-1.5 w-60 rounded-md bg-[#111620] border border-slate-800 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-amber-500"
+              placeholder={isAr ? 'ابحث برمز القطعة أو القيمة...' : 'Filter designator or part...'}
+              className="ps-8 pe-3 py-1.5 w-60 rounded-sm bg-[#111620] border border-slate-800/90 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-amber-500"
             />
           </div>
-          <span className="text-xs font-mono tabular-nums text-slate-400 whitespace-nowrap">
-            {filtered.length} line items · {totalParts} components
+          <span className="tech-ltr text-xs text-slate-400 whitespace-nowrap">
+            {filtered.length} lines <span className="hairline-sep mx-1.5" aria-hidden="true" /> {totalParts} parts
           </span>
         </div>
       </div>
 
-      {/* BOM Table */}
-      <div className="overflow-x-auto rounded-lg border border-slate-800 bg-[#111620]">
+      {/* Hairline Sticky-Header Datasheet Table (LTR technical grid) */}
+      <div className="overflow-x-auto border-y border-slate-800/90" dir="ltr">
         <table className="w-full text-left border-collapse text-xs">
-          <thead>
-            <tr className="border-b border-slate-800 bg-[#0D1119] text-slate-400 font-medium">
-              <th className="py-3 px-4 whitespace-nowrap">Designators</th>
-              <th className="py-3 px-4 whitespace-nowrap">Part Number</th>
-              <th className="py-3 px-4 whitespace-nowrap">Value / Specification</th>
-              <th className="py-3 px-4 whitespace-nowrap">Package</th>
-              <th className="py-3 px-4 text-right whitespace-nowrap">Qty</th>
-              <th className="py-3 px-4">Engineering Notes</th>
+          <thead className="sticky top-0 bg-[#0D1119]/95 backdrop-blur-xs border-b border-slate-800">
+            <tr className="type-micro text-slate-400">
+              <th className="py-3 pe-4 font-medium whitespace-nowrap">Designators</th>
+              <th className="py-3 px-4 font-medium whitespace-nowrap">Part Number</th>
+              <th className="py-3 px-4 font-medium whitespace-nowrap">Value / Specification</th>
+              <th className="py-3 px-4 font-medium whitespace-nowrap">Package</th>
+              <th className="py-3 px-4 text-right font-medium whitespace-nowrap">Qty</th>
+              <th className="py-3 ps-4 font-medium">Engineering Notes</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-800/70">
             {filtered.map((item) => (
-              <tr key={item.id} className="hover:bg-slate-800/30 transition-colors">
-                <td className="py-3 px-4 font-mono font-semibold text-amber-400 whitespace-nowrap">
+              <tr key={item.id} className="hover:bg-slate-800/35 transition-colors">
+                <td className="py-3 pe-4 font-mono font-semibold text-amber-400 whitespace-nowrap">
                   {item.designators}
                 </td>
                 <td className="py-3 px-4 font-mono font-medium text-slate-100 whitespace-nowrap">
@@ -129,7 +149,7 @@ export const BomView: React.FC = () => {
                 <td className="py-3 px-4 font-mono font-semibold tabular-nums text-right text-slate-100">
                   {item.qty}
                 </td>
-                <td className="py-3 px-4 text-slate-400">{item.notes}</td>
+                <td className="py-3 ps-4 text-slate-400 leading-relaxed">{item.notes}</td>
               </tr>
             ))}
           </tbody>

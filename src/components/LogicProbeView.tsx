@@ -1,47 +1,53 @@
 import React from 'react';
 import { CircuitState, DerivedSignals, SignalState } from '../engine/circuitEngine';
+import type { UiLocale } from '../utils/i18n';
 
 interface LogicProbeViewProps {
   state: CircuitState;
   signals: DerivedSignals;
+  locale?: UiLocale;
 }
 
 function fmtSig(s: SignalState): { label: string; cls: string } {
   switch (s) {
     case 'HIGH':
-      return { label: 'HIGH (5V)', cls: 'text-red-400' };
+      return { label: '5.00V HIGH', cls: 'text-red-400' };
     case 'LOW':
-      return { label: 'LOW (0V)', cls: 'text-blue-400' };
+      return { label: '0.00V LOW', cls: 'text-blue-400' };
     case 'CLK':
       return { label: 'PULSE', cls: 'text-yellow-300' };
     default:
-      return { label: 'OFF', cls: 'text-slate-500' };
+      return { label: '0.00V OFF', cls: 'text-slate-500' };
   }
 }
 
-export const LogicProbeView: React.FC<LogicProbeViewProps> = ({ state, signals }) => {
+export const LogicProbeView: React.FC<LogicProbeViewProps> = ({ state, signals, locale = 'en' }) => {
+  const isAr = locale === 'ar';
   const countNum = state.hundreds * 100 + state.tens * 10 + state.units;
 
   const icCards: Array<{
     ref: string;
     part: string;
-    role: string;
+    roleEn: string;
+    roleAr: string;
     pins: Array<{ p: string; net: string; sig: SignalState }>;
   }> = [
     {
       ref: 'U1',
       part: 'NE555P',
-      role: 'Astable Auto Clock',
+      roleEn: 'Astable Auto Clock Oscillator',
+      roleAr: 'مذبذب الساعة التلقائي الحر',
       pins: [
         { p: 'Pin 3 (OUT)', net: 'CLK_AUTO', sig: signals.clkAuto },
-        { p: 'Pin 5 (CONT)', net: 'C4 10nF→GND', sig: state.powerOn ? ('HIGH' as SignalState) : ('OFF' as SignalState) },
+        { p: 'Pin 5 (CONT)', net: 'C4 10nF→GND', sig: state.powerOn ? 'HIGH' : 'OFF' },
         { p: 'Freq / RV1', net: `${state.freqHz.toFixed(1)} Hz / ${signals.rv1Kohm} kΩ`, sig: signals.vcc },
       ],
     },
     {
       ref: 'U2',
       part: '74HC14N',
-      role: 'Schmitt Debounce & Pulse Stretch',
+      roleEn: 'Schmitt Debounce & 1 µs Pulse Stretcher',
+      roleAr: 'بوابات شميت لإزالة الارتداد وإطالة النبضة',
       pins: [
         { p: 'Pin 2 (1Y)', net: 'CLK_MANUAL', sig: signals.clkManual },
         { p: 'Pin 4 (2Y)', net: 'RST_PULSE', sig: signals.rstPulse },
@@ -52,7 +58,8 @@ export const LogicProbeView: React.FC<LogicProbeViewProps> = ({ state, signals }
     {
       ref: 'U3',
       part: '74HC157N',
-      role: '2-to-1 Clock Multiplexer',
+      roleEn: '2-to-1 Clock Multiplexer (SW2)',
+      roleAr: 'موزّع اختيار الساعة التلقائية واليدوية',
       pins: [
         { p: 'Pin 1 (S)', net: 'MODE_SEL', sig: signals.modeSel },
         { p: 'Pin 2 (1A)', net: 'CLK_MANUAL', sig: signals.clkManual },
@@ -63,7 +70,8 @@ export const LogicProbeView: React.FC<LogicProbeViewProps> = ({ state, signals }
     {
       ref: 'U7',
       part: '74HC08N',
-      role: 'Quad AND (Dir & 101-Only Interlock)',
+      roleEn: 'Quad AND · Direction Gate & 101 Detector',
+      roleAr: 'بوابات AND لتوجيه العدّ واكتشاف 101',
       pins: [
         { p: 'Pin 3 (1Y)', net: 'CLK_UP_RAW', sig: signals.cpuIn === 'CLK' ? 'CLK' : state.powerOn ? 'LOW' : 'OFF' },
         { p: 'Pin 6 (2Y)', net: 'CLK_DN_RAW', sig: signals.cpdIn === 'CLK' ? 'CLK' : state.powerOn ? 'LOW' : 'OFF' },
@@ -74,7 +82,8 @@ export const LogicProbeView: React.FC<LogicProbeViewProps> = ({ state, signals }
     {
       ref: 'U8',
       part: '74HC04N',
-      role: 'Hex Inverter (Idle-HIGH Clocks & /H_Q3)',
+      roleEn: 'Hex Inverter · Idle-HIGH Clocks & /H_Q3',
+      roleAr: 'عاكس سداسي لتأمين نبضات CPU/CPD ومنع خطأ 999',
       pins: [
         { p: 'Pin 2 (1Y)', net: '/DIR_SEL', sig: signals.dirSelInv },
         { p: 'Pin 4 (2Y)', net: 'CPU_IN → U4:5', sig: signals.cpuIn },
@@ -85,7 +94,8 @@ export const LogicProbeView: React.FC<LogicProbeViewProps> = ({ state, signals }
     {
       ref: 'U9',
       part: '74HC32N',
-      role: 'Quad OR (Master Reset Merge)',
+      roleEn: 'Quad OR · Master Reset Merge',
+      roleAr: 'بوابة OR لدمج التصفير اليدوي وتصفير الالتفاف',
       pins: [
         { p: 'Pin 1 (1A)', net: 'MR_AUTO', sig: signals.mrAuto },
         { p: 'Pin 2 (1B)', net: 'RST_PULSE', sig: signals.rstPulse },
@@ -95,7 +105,8 @@ export const LogicProbeView: React.FC<LogicProbeViewProps> = ({ state, signals }
     {
       ref: 'U4',
       part: '74HC192N',
-      role: `Units Counter (Digit = ${state.powerOn ? state.units : '-'})`,
+      roleEn: `Units Decade Counter (Digit = ${state.powerOn ? state.units : '-'})`,
+      roleAr: `عدّاد الآحاد العشري (القيمة = ${state.powerOn ? state.units : '-'})`,
       pins: [
         { p: 'Q3..Q0', net: signals.uBits.map((b) => (b ? '1' : '0')).reverse().join(''), sig: state.powerOn ? (state.units > 0 ? 'HIGH' : 'LOW') : 'OFF' },
         { p: 'Pin 12 (/TCU)', net: 'U4_TCU → U5:5', sig: signals.u4Tcu },
@@ -106,7 +117,8 @@ export const LogicProbeView: React.FC<LogicProbeViewProps> = ({ state, signals }
     {
       ref: 'U5',
       part: '74HC192N',
-      role: `Tens Counter (Digit = ${state.powerOn ? state.tens : '-'})`,
+      roleEn: `Tens Decade Counter (Digit = ${state.powerOn ? state.tens : '-'})`,
+      roleAr: `عدّاد العشرات العشري (القيمة = ${state.powerOn ? state.tens : '-'})`,
       pins: [
         { p: 'Q3..Q0', net: signals.tBits.map((b) => (b ? '1' : '0')).reverse().join(''), sig: state.powerOn ? (state.tens > 0 ? 'HIGH' : 'LOW') : 'OFF' },
         { p: 'Pin 12 (/TCU)', net: 'U5_TCU → U6:5', sig: signals.u5Tcu },
@@ -117,7 +129,8 @@ export const LogicProbeView: React.FC<LogicProbeViewProps> = ({ state, signals }
     {
       ref: 'U6',
       part: '74HC192N',
-      role: `Hundreds Counter (Digit = ${state.powerOn ? state.hundreds : '-'})`,
+      roleEn: `Hundreds Decade Counter (Digit = ${state.powerOn ? state.hundreds : '-'})`,
+      roleAr: `عدّاد المئات العشري (القيمة = ${state.powerOn ? state.hundreds : '-'})`,
       pins: [
         { p: 'Q3..Q0', net: signals.hBits.map((b) => (b ? '1' : '0')).reverse().join(''), sig: state.powerOn ? (state.hundreds > 0 ? 'HIGH' : 'LOW') : 'OFF' },
         { p: 'Pin 14 (MR)', net: 'MR_ALL', sig: signals.mrAll },
@@ -128,43 +141,64 @@ export const LogicProbeView: React.FC<LogicProbeViewProps> = ({ state, signals }
   ];
 
   return (
-    <div className="max-w-[1360px] mx-auto px-6 py-6 flex flex-col gap-8">
-      {/* Header & Live Count Context */}
-      <div className="flex flex-wrap items-end justify-between gap-4 pb-5 border-b border-slate-800">
-        <div>
-          <h1 className="text-xl font-semibold text-slate-100">Live IC Logic Probe &amp; Timing Architecture</h1>
-          <p className="mt-1 text-sm text-slate-400">
-            Real-time pin logic levels across all discrete 74HC ICs plus Rev B silicon-verified 0–100 interlock architecture.
+    <div
+      dir={isAr ? 'rtl' : 'ltr'}
+      className={`max-w-[1360px] mx-auto px-6 py-8 flex flex-col gap-8 ${isAr ? 'font-arabic' : ''}`}
+    >
+      {/* Swiss Industrial Page Header */}
+      <div className="flex flex-wrap items-end justify-between gap-4 pb-6 border-b border-slate-800/90">
+        <div className="flex flex-col gap-1.5">
+          <span className={`type-micro text-amber-400 ${isAr ? 'font-arabic' : ''}`}>
+            {isAr ? 'فحص الإشارات المباشرة · 74HC CMOS' : 'Real-Time Telemetry · 74HC CMOS'}
+          </span>
+          <h1 className="type-page-title text-slate-100">
+            {isAr ? 'فاحص المنطق الحي ومعمارية التوقيت' : 'Live IC Logic Probe & Timing Architecture'}
+          </h1>
+          <p className="type-body text-slate-400 max-w-2xl">
+            {isAr ? (
+              <>
+                قراءة فورية لمستويات الجهد على جميع أطراف الشرائح المنفصلة مع توثيق آلية قفل الحدود{' '}
+                <span className="tech-ltr text-slate-200">000–100</span> الخالية من سباق الإشارات.
+              </>
+            ) : (
+              'Real-time pin logic levels across all discrete 74HC ICs with silicon-verified 0–100 boundary interlock diagnostics.'
+            )}
           </p>
         </div>
-        <div className="flex items-center gap-4 text-xs font-mono tabular-nums text-slate-300">
-          <span>Count: <strong className="text-amber-400 text-sm">{state.powerOn ? String(countNum).padStart(3, '0') : 'OFF'}</strong></span>
-          <span className="text-slate-600">·</span>
-          <span>Mode: {state.modeAuto ? 'AUTO' : 'MANUAL'}</span>
-          <span className="text-slate-600">·</span>
-          <span>Dir: {state.dirUp ? 'UP' : 'DOWN'}</span>
+
+        {/* Hairline Key-Value Telemetry Strip */}
+        <div className="flex flex-wrap items-center gap-3 text-xs font-mono tabular-nums text-slate-300" dir="ltr">
+          <span>
+            COUNT <strong className="text-amber-400 text-base ms-1">{state.powerOn ? String(countNum).padStart(3, '0') : 'OFF'}</strong>
+          </span>
+          <span className="hairline-sep" aria-hidden="true" />
+          <span>MODE {state.modeAuto ? 'AUTO' : 'MANUAL'}</span>
+          <span className="hairline-sep" aria-hidden="true" />
+          <span>DIR {state.dirUp ? 'UP' : 'DOWN'}</span>
         </div>
       </div>
 
-      {/* Live IC State Grid */}
+      {/* Live IC State Grid (Hairline Matrix, Zero Pill Bloat) */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
         {icCards.map((ic) => (
-          <div key={ic.ref} className="bg-[#111620] border border-slate-800 rounded-lg p-4">
-            <div className="flex items-baseline justify-between gap-2 pb-3 mb-3 border-b border-slate-800/80">
-              <div>
-                <span className="font-mono text-sm font-semibold text-amber-400">{ic.ref}</span>
-                <span className="mx-2 text-slate-600">·</span>
-                <span className="font-mono text-sm font-semibold text-slate-100">{ic.part}</span>
+          <div key={ic.ref} className="bg-[#111620] border border-slate-800/90 rounded-md p-5 flex flex-col gap-3">
+            <div className="flex items-baseline justify-between gap-2 pb-2.5 border-b border-slate-800/80" dir="ltr">
+              <div className="flex items-center gap-2 font-mono text-sm">
+                <span className="font-semibold text-amber-400">{ic.ref}</span>
+                <span className="hairline-sep" aria-hidden="true" />
+                <span className="font-semibold text-slate-100">{ic.part}</span>
               </div>
             </div>
-            <p className="text-xs text-slate-400 mb-3">{ic.role}</p>
-            <div className="flex flex-col gap-2">
+            <p className={`text-xs text-slate-400 ${isAr ? 'leading-[1.8]' : 'leading-relaxed'}`}>
+              {isAr ? ic.roleAr : ic.roleEn}
+            </p>
+            <div className="flex flex-col divide-y divide-slate-800/60 border-t border-slate-800/60 pt-1" dir="ltr">
               {ic.pins.map((row) => {
                 const f = fmtSig(row.sig);
                 return (
-                  <div key={row.p} className="flex items-center justify-between gap-2 text-xs font-mono tabular-nums">
-                    <span className="text-slate-400">{row.p}</span>
-                    <span className="text-slate-300 truncate">{row.net}</span>
+                  <div key={row.p} className="py-1.5 flex items-center justify-between gap-2 text-xs font-mono tabular-nums">
+                    <span className="text-slate-400 shrink-0">{row.p}</span>
+                    <span className="text-slate-200 truncate">{row.net}</span>
                     <span className={`font-semibold shrink-0 ${f.cls}`}>{f.label}</span>
                   </div>
                 );
@@ -174,26 +208,73 @@ export const LogicProbeView: React.FC<LogicProbeViewProps> = ({ state, signals }
         ))}
       </div>
 
-      {/* Hardware Reliability & Glitch-Free Engineering Breakdown */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 pt-2">
-        <div className="bg-[#111620] border border-slate-800 rounded-lg p-5">
-          <h2 className="text-sm font-semibold text-slate-100 mb-2">01. Glitch-Free Direction &amp; Switch Protection</h2>
-          <p className="text-xs text-slate-400 leading-relaxed">
-            Because 74HC192 requires the inactive clock pin to stay HIGH, U7A/B + U8B/C drive <code className="font-mono text-slate-200">CPU_IN</code> and <code className="font-mono text-slate-200">CPD_IN</code> idle-HIGH so flipping SW3 never injects spurious counts. <code className="font-mono text-slate-200">R34/R35 (10kΩ)</code> pull-downs eliminate break-before-make floating states on SW2 and SW3.
+      {/* Hardware Reliability Breakdown (Hairline Top Dividers) */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 pt-4 border-t border-slate-800/90">
+        <div className="flex flex-col gap-2">
+          <span className="type-micro text-amber-400">01</span>
+          <h2 className="type-section text-slate-100">
+            {isAr ? 'توجيه الاتجاه الخالي من النبضات الخاطئة' : 'Glitch-Free Direction & Switch Protection'}
+          </h2>
+          <p className="type-body text-slate-400">
+            {isAr ? (
+              <>
+                تتطلب شرائح <span className="tech-ltr text-slate-200">74HC192N</span> بقاء مدخل الساعة غير النشط مرتفعاً؛ لذلك تُبقي البوابات{' '}
+                <span className="tech-ltr text-slate-200">U7A/B + U8B/C</span> خطي{' '}
+                <span className="tech-ltr text-slate-200">CPU_IN</span> و<span className="tech-ltr text-slate-200">CPD_IN</span> في حالة{' '}
+                <span className="tech-ltr">HIGH</span> عند الخمول، بينما تمنع <span className="tech-ltr text-slate-200">R34/R35 (10 kΩ)</span> تعويم المفاتيح.
+              </>
+            ) : (
+              <>
+                Because <span className="tech-ltr text-slate-200">74HC192N</span> requires the inactive clock pin to stay HIGH,{' '}
+                <span className="tech-ltr text-slate-200">U7A/B + U8B/C</span> drive <span className="tech-ltr text-slate-200">CPU_IN</span> and{' '}
+                <span className="tech-ltr text-slate-200">CPD_IN</span> idle-HIGH so flipping <span className="tech-ltr text-slate-200">SW3</span> never injects spurious counts.
+              </>
+            )}
           </p>
         </div>
 
-        <div className="bg-[#111620] border border-slate-800 rounded-lg p-5">
-          <h2 className="text-sm font-semibold text-slate-100 mb-2">02. Audited 101 vs 999 Interlock (Zero Race)</h2>
-          <p className="text-xs text-slate-400 leading-relaxed">
-            At <code className="font-mono text-slate-200">999</code> underflow, both <code className="font-mono text-slate-200">H_Q0</code> and <code className="font-mono text-slate-200">U_Q0</code> are HIGH—which would falsely fire naive <code className="font-mono text-slate-200">MR</code> logic. Rev B uses <code className="font-mono text-slate-200">U8D (/H_Q3)</code> to interlock <code className="font-mono text-slate-200">U7C/D (OVER_100 = H_Q0 · /H_Q3 · U_Q0)</code> strictly OFF during 999, guaranteeing clean 1µs <code className="font-mono text-slate-200">/PL_ALL</code> loads to <code className="font-mono text-slate-200">100</code> and clean 1µs <code className="font-mono text-slate-200">MR_ALL</code> resets from <code className="font-mono text-slate-200">101 → 000</code>.
+        <div className="flex flex-col gap-2">
+          <span className="type-micro text-amber-400">02</span>
+          <h2 className="type-section text-slate-100">
+            {isAr ? 'قفل الأمان بين 101 و999 (صفر سباق إشارات)' : 'Audited 101 vs 999 Interlock (Zero Race)'}
+          </h2>
+          <p className="type-body text-slate-400">
+            {isAr ? (
+              <>
+                عند لحظة الاستلاف <span className="tech-ltr text-slate-200">999</span> تكون <span className="tech-ltr text-slate-200">H_Q0=1</span> و
+                <span className="tech-ltr text-slate-200">U_Q0=1</span> معاً. تعكس <span className="tech-ltr text-slate-200">U8D (/H_Q3)</span> الإشارة لتقفل{' '}
+                <span className="tech-ltr text-slate-200">OVER_100 = H_Q0·/H_Q3·U_Q0</span> تماماً أثناء <span className="tech-ltr">999</span> وتضمن تحميل{' '}
+                <span className="tech-ltr text-slate-200">100</span> بنبضة <span className="tech-ltr">1 µs</span>.
+              </>
+            ) : (
+              <>
+                At <span className="tech-ltr text-slate-200">999</span> underflow, both <span className="tech-ltr text-slate-200">H_Q0</span> and{' '}
+                <span className="tech-ltr text-slate-200">U_Q0</span> are HIGH. <span className="tech-ltr text-slate-200">U8D (/H_Q3)</span> interlocks{' '}
+                <span className="tech-ltr text-slate-200">OVER_100 = H_Q0·/H_Q3·U_Q0</span> strictly OFF during 999, guaranteeing clean 1 µs{' '}
+                <span className="tech-ltr text-slate-200">/PL_ALL</span> loads to <span className="tech-ltr text-slate-200">100</span>.
+              </>
+            )}
           </p>
         </div>
 
-        <div className="bg-[#111620] border border-slate-800 rounded-lg p-5">
-          <h2 className="text-sm font-semibold text-slate-100 mb-2">03. Protected 5V Rail, Debounce &amp; POR</h2>
-          <p className="text-xs text-slate-400 leading-relaxed">
-            <code className="font-mono text-slate-200">F1 (500mA PPTC)</code> and <code className="font-mono text-slate-200">D3 (1N5819)</code> protect all 12 CMOS ICs from reverse polarity with zero voltage drop. <code className="font-mono text-slate-200">R32/R33 (2.2kΩ)</code> limit tactile switch discharge spikes into <code className="font-mono text-slate-200">C5/C6 (100nF)</code>, while <code className="font-mono text-slate-200">R5/C6 → U2B</code> automatically fires a ~1ms Power-On Reset to <code className="font-mono text-slate-200">000</code>.
+        <div className="flex flex-col gap-2">
+          <span className="type-micro text-amber-400">03</span>
+          <h2 className="type-section text-slate-100">
+            {isAr ? 'حماية خط 5 فولت وإزالة الارتداد وتصفير التشغيل' : 'Protected 5V Rail, Debounce & POR'}
+          </h2>
+          <p className="type-body text-slate-400">
+            {isAr ? (
+              <>
+                يحمي الفيوز <span className="tech-ltr text-slate-200">F1 (500 mA PPTC)</span> ودايود شوتكي{' '}
+                <span className="tech-ltr text-slate-200">D3 (1N5819)</span> الشرائح الـ 12 من عكس القطبية دون هبوط جهد، بينما تصفّر{' '}
+                <span className="tech-ltr text-slate-200">R5/C6 → U2B</span> العدّاد تلقائياً إلى <span className="tech-ltr">000</span> عند التشغيل.
+              </>
+            ) : (
+              <>
+                <span className="tech-ltr text-slate-200">F1 (500 mA PPTC)</span> and <span className="tech-ltr text-slate-200">D3 (1N5819)</span> protect all 12 CMOS ICs from reverse polarity with zero voltage drop, while{' '}
+                <span className="tech-ltr text-slate-200">R5/C6 → U2B</span> triggers a ~1.2 ms Power-On Reset to <span className="tech-ltr text-slate-200">000</span>.
+              </>
+            )}
           </p>
         </div>
       </div>

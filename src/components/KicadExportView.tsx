@@ -20,10 +20,16 @@ import {
 import { OFFICIAL_3D_MODEL_COUNT } from '../utils/kicad3dModels';
 import { generateKicadSchematic, generateSpiceLibrary } from '../utils/kicadSchematic';
 import { buildStandaloneHtml } from '../utils/exportStandaloneHtml';
+import type { UiLocale } from '../utils/i18n';
 
 type PreviewTab = 'pcb' | 'pcb3d' | 'sch3d' | 'spice3d' | 'net' | 'pro' | 'cpl';
 
-export const KicadExportView: React.FC = () => {
+interface KicadExportViewProps {
+  locale?: UiLocale;
+}
+
+export const KicadExportView: React.FC<KicadExportViewProps> = ({ locale = 'en' }) => {
+  const isAr = locale === 'ar';
   const [previewTab, setPreviewTab] = useState<PreviewTab>('pcb');
   const [showFCu, setShowFCu] = useState(true);
   const [showBCu, setShowBCu] = useState(true);
@@ -94,106 +100,148 @@ export const KicadExportView: React.FC = () => {
   ];
 
   return (
-    <div className="max-w-[1360px] mx-auto px-6 py-6 flex flex-col gap-7">
+    <div
+      dir={isAr ? 'rtl' : 'ltr'}
+      className={`max-w-[1360px] mx-auto px-6 py-8 flex flex-col gap-8 ${isAr ? 'font-arabic' : ''}`}
+    >
       {/* Top Header */}
-      <div className="flex flex-wrap items-end justify-between gap-4 pb-5 border-b border-slate-800">
-        <div>
-          <h1 className="text-xl font-semibold text-slate-100">
-            KiCad 8/9 Fully Routed PCB Project &amp; Manufacturing Export
+      <div className="flex flex-wrap items-end justify-between gap-4 pb-6 border-b border-slate-800/90">
+        <div className="flex flex-col gap-1.5">
+          <span className={`type-micro text-amber-400 ${isAr ? 'font-arabic' : ''}`}>
+            {isAr ? 'تصدير التصنيع · KiCad 8/9 & JLCPCB' : 'Manufacturing Package · KiCad 8/9 & JLCPCB'}
+          </span>
+          <h1 className="type-page-title text-slate-100">
+            {isAr ? 'مشروع لوحة KiCad الممسورة وملفات التصنيع' : 'KiCad 8/9 Routed PCB & Manufacturing Export'}
           </h1>
-          <p className="mt-1 text-sm text-slate-400">
-            100% routed 180 × 125 mm 2-layer FR-4 board ({routed.segments.length} tracks, {routed.vias.length} vias,{' '}
-            {routed.unroutedConnections.length} unrouted, {totalDrcErrors} geometric DRC errors) ready for KiCad and JLCPCB.
+          <p className="type-body text-slate-400 max-w-3xl">
+            {isAr ? (
+              <>
+                لوحة ثنائية الطبقات <span className="tech-ltr text-slate-200">180 × 125 mm FR-4</span> ممسورة بنسبة{' '}
+                <span className="tech-ltr text-slate-200">100%</span> (<span className="tech-ltr">{routed.segments.length}</span> مسار،{' '}
+                <span className="tech-ltr">{routed.vias.length}</span> ثقوب توصيل، <span className="tech-ltr">{totalDrcErrors}</span> أخطاء{' '}
+                <span className="tech-ltr">DRC</span>) جاهزة للفتح في <span className="tech-ltr">KiCad</span> والتصنيع في{' '}
+                <span className="tech-ltr">JLCPCB</span>.
+              </>
+            ) : (
+              <>
+                100% routed <span className="tech-ltr text-slate-200">180 × 125 mm</span> 2-layer FR-4 board (
+                <span className="tech-ltr">{routed.segments.length}</span> tracks, <span className="tech-ltr">{routed.vias.length}</span> vias,{' '}
+                <span className="tech-ltr">{routed.unroutedConnections.length}</span> unrouted,{' '}
+                <span className="tech-ltr">{totalDrcErrors}</span> DRC errors) ready for KiCad and JLCPCB.
+              </>
+            )}
           </p>
         </div>
         <button
           type="button"
           onClick={downloadKicadProjectZip}
-          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-md text-xs font-semibold bg-amber-500 text-slate-950 hover:bg-amber-400 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          className="type-control inline-flex items-center gap-2 px-4 py-2.5 rounded-sm font-semibold bg-amber-500 text-slate-950 hover:bg-amber-400 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
         >
           <FolderArchive className="w-4 h-4 shrink-0" />
-          Download Complete KiCad Project (.zip)
+          <span>{isAr ? 'تحميل مشروع KiCad الكامل (.zip)' : 'Download Complete KiCad Project (.zip)'}</span>
         </button>
       </div>
 
-      {/* Live DRC Verification Metrics Strip */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-        <div className="bg-[#111620] border border-slate-800 rounded-lg px-4 py-3">
-          <div className="text-[11px] font-mono text-slate-400">ROUTED CONNECTIONS</div>
-          <div className="mt-1 text-xl font-mono font-bold tabular-nums text-emerald-400">
+      {/* Swiss Hairline 4-Column Verification Specification Strip */}
+      <div className="grid grid-cols-2 md:grid-cols-4 border-y border-slate-800/90 divide-y md:divide-y-0 md:divide-x divide-slate-800/90" dir="ltr">
+        <div className="py-4 pe-4">
+          <div className="type-micro text-slate-400">Routed Connections</div>
+          <div className="mt-1.5 text-2xl font-mono font-bold tabular-nums text-emerald-400">
             {routed.routedConnections} / {routed.totalConnections}
           </div>
-          <div className="mt-0.5 text-[11px] text-slate-400">
+          <div className="mt-1 text-xs font-mono text-slate-400">
             {routed.unroutedConnections.length} unrouted airwires
           </div>
         </div>
-        <div className="bg-[#111620] border border-slate-800 rounded-lg px-4 py-3">
-          <div className="text-[11px] font-mono text-slate-400">DRC VIOLATIONS</div>
-          <div className="mt-1 text-xl font-mono font-bold tabular-nums text-emerald-400">
+        <div className="py-4 md:px-5">
+          <div className="type-micro text-slate-400">DRC Violations</div>
+          <div className="mt-1.5 text-2xl font-mono font-bold tabular-nums text-emerald-400">
             {totalDrcErrors} Errors
           </div>
-          <div className="mt-0.5 text-[11px] text-slate-400">
+          <div className="mt-1 text-xs font-mono text-slate-400">
             0 shorts · 0 overlaps · 0 isolated GND
           </div>
         </div>
-        <div className="bg-[#111620] border border-slate-800 rounded-lg px-4 py-3">
-          <div className="text-[11px] font-mono text-slate-400">COPPER ROUTING</div>
-          <div className="mt-1 text-xl font-mono font-bold tabular-nums text-slate-100">
+        <div className="py-4 pe-4 md:px-5">
+          <div className="type-micro text-slate-400">Copper Routing</div>
+          <div className="mt-1.5 text-2xl font-mono font-bold tabular-nums text-slate-100">
             {routed.segments.length} Tracks
           </div>
-          <div className="mt-0.5 text-[11px] font-mono tabular-nums text-slate-400">
+          <div className="mt-1 text-xs font-mono text-slate-400">
             {routed.vias.length} vias · min gap ≥ 0.21 mm
           </div>
         </div>
-        <div className="bg-[#111620] border border-slate-800 rounded-lg px-4 py-3">
-          <div className="text-[11px] font-mono text-slate-400">BOARD OUTLINE</div>
-          <div className="mt-1 text-xl font-mono font-bold tabular-nums text-slate-100">
+        <div className="py-4 md:ps-5">
+          <div className="type-micro text-slate-400">Board Outline</div>
+          <div className="mt-1.5 text-2xl font-mono font-bold tabular-nums text-slate-100">
             {BOARD_W_MM} × {BOARD_H_MM} mm
           </div>
-          <div className="mt-0.5 text-[11px] text-slate-400">
-            {components.length} THT parts · 4× M3 holes · B.Cu GND
+          <div className="mt-1 text-xs font-mono text-slate-400">
+            {components.length} THT parts · 4× M3 · B.Cu GND
           </div>
         </div>
       </div>
 
-      {/* Optional KiCad 3D Models + Simulation Schematic Edition Banner (Strictly Optional inside KiCad Export Tab) */}
-      <div className="bg-[#111620] border border-cyan-500/35 rounded-lg p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+      {/* Optional KiCad 3D Models + Simulation Schematic Edition Banner */}
+      <div className="bg-[#0E131D] border border-slate-800/90 border-s-2 border-s-cyan-400 rounded-e-md p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
         <div className="flex flex-col gap-2 max-w-3xl">
-          <div className="flex items-center gap-2 text-xs font-mono text-cyan-400">
-            <Box className="w-4 h-4 shrink-0" />
-            <span>OPTIONAL EDITION · 3D VIEWER (ALT+3) + NGSPICE SIMULATION SCHEMATIC</span>
+          <div className="flex items-center gap-2 type-micro text-cyan-400">
+            <Box className="w-3.5 h-3.5 shrink-0" />
+            <span>
+              {isAr
+                ? 'نسخة اختيارية · معاينة 3D (Alt+3) + مخطط محاكاة ngspice'
+                : 'Optional Edition · 3D Viewer (Alt+3) + ngspice Simulation Schematic'}
+            </span>
           </div>
-          <h2 className="text-base font-semibold text-slate-100">
-            KiCad 3D &amp; Simulation Edition ({components.length} 3D Parts · {OFFICIAL_3D_MODEL_COUNT} Native Packages +
-            Full Schematic)
+          <h2 className="type-section text-slate-100">
+            {isAr ? (
+              <>
+                نسخة <span className="tech-ltr">KiCad 3D</span> والمحاكاة (<span className="tech-ltr">{components.length}</span> قطعة ثلاثية الأبعاد + مخطط{' '}
+                <span className="tech-ltr">ngspice</span>)
+              </>
+            ) : (
+              <>
+                KiCad 3D &amp; Simulation Edition ({components.length} 3D Parts · {OFFICIAL_3D_MODEL_COUNT} Native Packages)
+              </>
+            )}
           </h2>
-          <p className="text-xs text-slate-400 leading-relaxed">
-            Identical 100% routed, 0-error DRC board with official{' '}
-            <code className="font-mono text-slate-200">{'${KICAD8_3DMODEL_DIR}'}</code> 3D models — plus an exclusive
-            simulation-ready <code className="font-mono text-slate-200">logicbench_0_100_3d.kicad_sch</code>, bundled
-            ngspice/XSPICE library (<code className="font-mono text-slate-200">.lib</code>), and pre-configured
-            simulator workbook (<code className="font-mono text-slate-200">.wbk</code>). Extract the ZIP, open{' '}
-            <code className="font-mono text-slate-200">logicbench_0_100_3d.kicad_pro</code>, open the Schematic Editor,
-            and click <strong className="text-slate-200">Inspect → Simulator → Run</strong> to simulate the real
-            000 → 100 → 000 counter cycle live in KiCad.
+          <p className="type-body text-slate-400">
+            {isAr ? (
+              <>
+                نفس اللوحة الممسورة بنسبة <span className="tech-ltr">100%</span> مع ربط النماذج الرسمية{' '}
+                <span className="tech-ltr text-slate-200">{'${KICAD8_3DMODEL_DIR}'}</span> بالإضافة إلى مخطط{' '}
+                <span className="tech-ltr text-slate-200">logicbench_0_100_3d.kicad_sch</span> ومكتبة{' '}
+                <span className="tech-ltr text-slate-200">ngspice (.lib)</span> وملف المحاكاة الجاهز{' '}
+                <span className="tech-ltr text-slate-200">(.wbk)</span>.
+              </>
+            ) : (
+              <>
+                Identical 100% routed, 0-error DRC board with official{' '}
+                <span className="tech-ltr text-slate-200">{'${KICAD8_3DMODEL_DIR}'}</span> 3D models — plus{' '}
+                <span className="tech-ltr text-slate-200">logicbench_0_100_3d.kicad_sch</span>, bundled ngspice library (
+                <span className="tech-ltr text-slate-200">.lib</span>), and pre-configured simulator workbook (
+                <span className="tech-ltr text-slate-200">.wbk</span>).
+              </>
+            )}
           </p>
         </div>
 
-        <div className="flex flex-col sm:flex-row lg:flex-col items-stretch sm:items-center lg:items-end gap-2 shrink-0">
+        <div className="flex flex-col sm:flex-row lg:flex-col items-stretch sm:items-center lg:items-end gap-2.5 shrink-0">
           <button
             type="button"
             onClick={downloadKicad3dProjectZip}
-            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-md text-xs font-semibold bg-cyan-500 text-slate-950 hover:bg-cyan-400 transition-colors whitespace-nowrap cursor-pointer"
+            className="type-control inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-sm font-semibold bg-cyan-500 text-slate-950 hover:bg-cyan-400 transition-colors whitespace-nowrap cursor-pointer"
           >
             <Box className="w-4 h-4 shrink-0" />
-            Download KiCad 3D + Sim Project (.zip)
+            <span>{isAr ? 'تحميل مشروع 3D والمحاكاة (.zip)' : 'Download KiCad 3D + Sim Project (.zip)'}</span>
           </button>
           <button
             type="button"
             onClick={() =>
               triggerFileDownload('logicbench_0_100_3d.kicad_pcb', generateKicadPcb({ include3dModels: true }))
             }
-            className="inline-flex items-center justify-center gap-2 px-3.5 py-2 rounded-md text-xs font-mono text-cyan-300 bg-slate-900 border border-cyan-500/40 hover:border-cyan-400 transition-colors whitespace-nowrap cursor-pointer"
+            dir="ltr"
+            className="type-control inline-flex items-center justify-center gap-2 px-3.5 py-2 rounded-sm font-mono text-cyan-300 bg-slate-900 border border-cyan-500/40 hover:border-cyan-400 transition-colors whitespace-nowrap cursor-pointer"
           >
             <Download className="w-3.5 h-3.5 shrink-0" />
             logicbench_0_100_3d.kicad_pcb
@@ -204,13 +252,15 @@ export const KicadExportView: React.FC = () => {
       {/* Main Two-Column Grid: True Routed 2-Layer KiCad PCB Viewer + Downloads */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
         {/* Left 2 Columns: Exact Routed F.Cu & B.Cu KiCad Preview */}
-        <div className="lg:col-span-2 bg-[#111620] border border-slate-800 rounded-lg overflow-hidden">
-          <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 border-b border-slate-800 bg-[#0D1119]">
+        <div className="lg:col-span-2 bg-[#111620] border border-slate-800/90 rounded-md overflow-hidden">
+          <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 border-b border-slate-800/90 bg-[#0D1119]" dir="ltr">
             <div className="flex items-center gap-2 text-xs font-mono text-slate-200">
               <Layers className="w-3.5 h-3.5 text-amber-400" />
-              <span>logicbench_0_100.kicad_pcb · 180.0 × 125.0 mm · 2-Layer Routed</span>
+              <span>logicbench_0_100.kicad_pcb</span>
+              <span className="hairline-sep" aria-hidden="true" />
+              <span className="text-slate-400">180.0 × 125.0 mm · 2-Layer</span>
             </div>
-            <div className="flex items-center gap-4 text-xs">
+            <div className="flex items-center gap-4 text-xs font-mono">
               <label className="flex items-center gap-1.5 text-red-300 cursor-pointer">
                 <input
                   type="checkbox"
@@ -232,8 +282,9 @@ export const KicadExportView: React.FC = () => {
             </div>
           </div>
 
-          <div className="p-4 bg-[#070A0F]">
+          <div className="p-4 bg-[#070A0F]" dir="ltr">
             <svg
+              direction="ltr"
               viewBox={`-5 -5 ${BOARD_W_MM + 10} ${BOARD_H_MM + 10}`}
               className="w-full h-auto block"
               role="img"
