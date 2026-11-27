@@ -294,9 +294,47 @@ input[type="range"].bench-slider::-moz-range-thumb {
 }
 
 @media print {
+  :root,
+  [data-theme="dark"] {
+    --bg-canvas: #FFFFFF;
+    --bg-surface: #FFFFFF;
+    --bg-surface-muted: #F8FAFC;
+    --bg-recessed: #F8FAFC;
+    --border-hairline: #CBD5E1;
+    --border-strong: #94A3B8;
+    --text-primary: #0F172A;
+    --text-secondary: #1E293B;
+    --text-muted: #475569;
+    --accent-amber: #0F172A;
+    --accent-amber-bright: #0F172A;
+  }
+
   @page {
     size: A4 portrait;
-    margin: 14mm 15mm;
+    margin: 16mm 15mm 18mm 15mm;
+    @top-right {
+      content: "0/100 BCD Counter · Muhammad Mahran (TH-3/4260005)";
+      font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 7.5pt;
+      color: #475569;
+    }
+    @bottom-center {
+      content: "Page " counter(page) " of " counter(pages);
+      font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 7.5pt;
+      color: #475569;
+    }
+  }
+
+  @page :first {
+    @top-right {
+      content: "";
+    }
+  }
+
+  * {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
   }
 
   header,
@@ -315,7 +353,15 @@ input[type="range"].bench-slider::-moz-range-thumb {
     background-image: none !important;
     color: #0f172a !important;
     height: auto !important;
+    min-height: 0 !important;
     overflow: visible !important;
+    font-size: 10pt;
+  }
+
+  .trace-clk-pulse,
+  .pcb-spotlight-ring {
+    animation: none !important;
+    stroke-opacity: 1 !important;
   }
 
   .print-surface {
@@ -331,6 +377,13 @@ input[type="range"].bench-slider::-moz-range-thumb {
     color: #0f172a !important;
   }
 
+  .print-seal,
+  .print-seal svg {
+    background: #ffffff !important;
+    color: #0f172a !important;
+    border-color: #0f172a !important;
+  }
+
   .print-ink {
     color: #0f172a !important;
   }
@@ -340,17 +393,26 @@ input[type="range"].bench-slider::-moz-range-thumb {
   }
 
   .print-chapter-num {
-    color: #cbd5e1 !important;
+    color: #94a3b8 !important;
   }
 
-  .print-avoid-break {
+  .print-chapter-header {
+    break-after: avoid;
+    page-break-after: avoid;
+  }
+
+  .print-avoid-break,
+  figure,
+  .katex-display-wrap {
     break-inside: avoid;
     page-break-inside: avoid;
   }
 
   h1,
   h2,
-  h3 {
+  h3,
+  h4,
+  figcaption {
     break-after: avoid;
     page-break-after: avoid;
     color: #0f172a !important;
@@ -377,19 +439,89 @@ input[type="range"].bench-slider::-moz-range-thumb {
     background: transparent !important;
   }
 
+  thead th {
+    background: #f8fafc !important;
+    border-bottom: 1.5px solid #94a3b8 !important;
+  }
+
   .print-bit-one {
-    color: #047857 !important;
+    color: #0f172a !important;
     font-weight: 700 !important;
   }
 
   .print-bit-zero {
-    color: #94a3b8 !important;
+    color: #64748b !important;
   }
 
-  .print-diagram {
+  /* Force all schematic & diagram SVGs to crisp archival #0F172A ink on #FFFFFF paper */
+  .print-diagram,
+  .print-diagram .print-diagram-canvas {
     background: #ffffff !important;
-    border-color: #cbd5e1 !important;
+    border-color: #94a3b8 !important;
     color: #0f172a !important;
+    box-shadow: none !important;
+  }
+
+  .print-diagram svg {
+    background: #ffffff !important;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .print-diagram svg rect,
+  .print-diagram svg polygon {
+    fill: #ffffff !important;
+    stroke: #0f172a !important;
+  }
+
+  .print-diagram svg rect.diagram-pin {
+    fill: #e2e8f0 !important;
+    stroke: #0f172a !important;
+  }
+
+  .print-diagram svg rect.diagram-band {
+    fill: #f1f5f9 !important;
+    stroke: none !important;
+  }
+
+  .print-diagram svg rect.diagram-label-mask {
+    fill: #ffffff !important;
+    stroke: none !important;
+  }
+
+  .print-diagram svg rect.diagram-tag-rect {
+    fill: #ffffff !important;
+    stroke: #0f172a !important;
+  }
+
+  .print-diagram svg circle {
+    fill: #ffffff !important;
+    stroke: #0f172a !important;
+  }
+
+  .print-diagram svg circle.diagram-dot {
+    fill: #0f172a !important;
+    stroke: none !important;
+  }
+
+  .print-diagram svg path,
+  .print-diagram svg polyline,
+  .print-diagram svg line {
+    stroke: #0f172a !important;
+  }
+
+  .print-diagram svg path.diagram-fill-shape {
+    fill: #ffffff !important;
+    stroke: #0f172a !important;
+  }
+
+  .print-diagram svg .diagram-muted-line {
+    stroke: #64748b !important;
+  }
+
+  .print-diagram svg marker path {
+    fill: #0f172a !important;
+    stroke: none !important;
   }
 
   .print-diagram text {
@@ -402,7 +534,7 @@ input[type="range"].bench-slider::-moz-range-thumb {
   }
 
   .print-diagram .diagram-line {
-    stroke: #334155 !important;
+    stroke: #0f172a !important;
   }
 
   .katex-ltr,

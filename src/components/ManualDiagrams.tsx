@@ -13,7 +13,7 @@ interface EmblemSlotProps {
 export const ModernAcademyEmblemSlot: React.FC<EmblemSlotProps> = ({ isPureAr }) => {
   return (
     <div
-      className="w-[84px] h-[84px] border border-slate-300 dark:border-slate-700/90 bg-white dark:bg-[#0D1320] rounded-[3px] flex items-center justify-center p-1.5 shrink-0 print-surface select-none"
+      className="print-seal w-[84px] h-[84px] border border-slate-300 dark:border-slate-700/90 bg-white dark:bg-[#0D1320] rounded-[3px] flex items-center justify-center p-1.5 shrink-0 print-surface select-none"
       aria-label={
         isPureAr
           ? 'شعار الأكاديمية الحديثة للهندسة والتكنولوجيا — المعادي'
@@ -166,9 +166,9 @@ export const StageSignalFlowDiagram: React.FC<StageSignalFlowDiagramProps> = ({
     <figure className="print-avoid-break flex flex-col gap-2">
       <div
         dir="ltr"
-        className="print-diagram border border-slate-200 dark:border-slate-800/90 bg-slate-50/70 dark:bg-[#0A0D14] rounded-[3px] p-3 overflow-x-auto"
+        className="print-diagram border border-slate-200 dark:border-slate-800/90 bg-slate-50/70 dark:bg-[#0A0D14] rounded-[3px] p-3 overflow-x-auto print:overflow-visible"
       >
-        <svg viewBox="0 0 820 198" className="w-full min-w-[660px] h-auto block select-none">
+        <svg viewBox="0 0 820 198" className="w-full min-w-[660px] print:min-w-0 h-auto block select-none">
           <defs>
             <marker
               id="arrowMono"
@@ -200,7 +200,7 @@ export const StageSignalFlowDiagram: React.FC<StageSignalFlowDiagramProps> = ({
             y1="18"
             x2="804"
             y2="18"
-            className="diagram-line stroke-slate-300 dark:stroke-slate-700"
+            className="diagram-muted-line stroke-slate-300 dark:stroke-slate-700"
             strokeWidth="1"
             strokeDasharray="3 3"
           />
@@ -291,7 +291,7 @@ export const StageSignalFlowDiagram: React.FC<StageSignalFlowDiagramProps> = ({
                 textAnchor="end"
                 fontFamily="IBM Plex Mono, monospace"
                 fontSize="7.5"
-                className="diagram-muted fill-slate-400 dark:fill-slate-500 group-hover:fill-amber-600"
+                className="no-print diagram-muted fill-slate-400 dark:fill-slate-500 group-hover:fill-amber-600"
               >
                 PCB →
               </text>
@@ -334,7 +334,7 @@ export const StageSignalFlowDiagram: React.FC<StageSignalFlowDiagramProps> = ({
             width="150"
             height="18"
             rx="1"
-            className="fill-slate-50 dark:fill-[#0A0D14]"
+            className="diagram-label-mask fill-slate-50 dark:fill-[#0A0D14]"
           />
           <text
             x="411"
@@ -391,9 +391,9 @@ export const TimingAndDebounceDiagram: React.FC<TimingAndDebounceDiagramProps> =
     <figure className="print-avoid-break flex flex-col gap-2">
       <div
         dir="ltr"
-        className="print-diagram border border-slate-200 dark:border-slate-800/90 bg-slate-50/70 dark:bg-[#0A0D14] rounded-[3px] p-3 overflow-x-auto"
+        className="print-diagram border border-slate-200 dark:border-slate-800/90 bg-slate-50/70 dark:bg-[#0A0D14] rounded-[3px] p-3 overflow-x-auto print:overflow-visible"
       >
-        <svg viewBox="0 0 820 218" className="w-full min-w-[660px] h-auto block select-none">
+        <svg viewBox="0 0 820 218" className="w-full min-w-[660px] print:min-w-0 h-auto block select-none">
           {/* Center Split Divider */}
           <line
             x1="410"
@@ -417,8 +417,8 @@ export const TimingAndDebounceDiagram: React.FC<TimingAndDebounceDiagramProps> =
           </text>
 
           {/* Threshold reference lines: 2/3 VCC and 1/3 VCC */}
-          <line x1="48" y1="50" x2="386" y2="50" className="diagram-line stroke-slate-300 dark:stroke-slate-700" strokeDasharray="3 3" strokeWidth="0.9" />
-          <line x1="48" y1="92" x2="386" y2="92" className="diagram-line stroke-slate-300 dark:stroke-slate-700" strokeDasharray="3 3" strokeWidth="0.9" />
+          <line x1="48" y1="50" x2="386" y2="50" className="diagram-muted-line stroke-slate-300 dark:stroke-slate-700" strokeDasharray="3 3" strokeWidth="0.9" />
+          <line x1="48" y1="92" x2="386" y2="92" className="diagram-muted-line stroke-slate-300 dark:stroke-slate-700" strokeDasharray="3 3" strokeWidth="0.9" />
           <line x1="48" y1="112" x2="386" y2="112" className="diagram-line stroke-slate-300 dark:stroke-slate-700" strokeWidth="0.8" />
           <line x1="48" y1="36" x2="48" y2="112" className="diagram-line stroke-slate-400 dark:stroke-slate-600" strokeWidth="0.9" />
 
@@ -448,7 +448,7 @@ export const TimingAndDebounceDiagram: React.FC<TimingAndDebounceDiagramProps> =
               y1="50"
               x2={vx}
               y2="184"
-              className="diagram-line stroke-slate-200 dark:stroke-slate-800"
+              className="diagram-muted-line stroke-slate-200 dark:stroke-slate-800"
               strokeDasharray="2 2"
               strokeWidth="0.8"
             />
@@ -494,10 +494,10 @@ export const TimingAndDebounceDiagram: React.FC<TimingAndDebounceDiagramProps> =
             y="54"
             width="334"
             height="34"
-            className="fill-amber-500/10 dark:fill-amber-400/10"
+            className="diagram-band fill-amber-500/10 dark:fill-amber-400/10"
           />
-          <line x1="466" y1="54" x2="800" y2="54" className="stroke-amber-600/70 dark:stroke-amber-400/70" strokeDasharray="3 3" strokeWidth="0.9" />
-          <line x1="466" y1="88" x2="800" y2="88" className="stroke-amber-600/70 dark:stroke-amber-400/70" strokeDasharray="3 3" strokeWidth="0.9" />
+          <line x1="466" y1="54" x2="800" y2="54" className="diagram-muted-line stroke-amber-600/70 dark:stroke-amber-400/70" strokeDasharray="3 3" strokeWidth="0.9" />
+          <line x1="466" y1="88" x2="800" y2="88" className="diagram-muted-line stroke-amber-600/70 dark:stroke-amber-400/70" strokeDasharray="3 3" strokeWidth="0.9" />
           <line x1="466" y1="112" x2="800" y2="112" className="diagram-line stroke-slate-300 dark:stroke-slate-700" strokeWidth="0.8" />
           <line x1="466" y1="36" x2="466" y2="112" className="diagram-line stroke-slate-400 dark:stroke-slate-600" strokeWidth="0.9" />
 
@@ -515,7 +515,7 @@ export const TimingAndDebounceDiagram: React.FC<TimingAndDebounceDiagramProps> =
           <path
             d="M 466 42 L 510 42 L 513 108 L 519 46 L 524 108 L 530 58 L 536 108 L 650 108 L 654 44 L 660 104 L 666 42 L 796 42"
             fill="none"
-            className="diagram-line stroke-slate-400 dark:stroke-slate-500"
+            className="diagram-muted-line stroke-slate-400 dark:stroke-slate-500"
             strokeWidth="0.9"
             strokeDasharray="2 1.5"
           />
@@ -529,8 +529,8 @@ export const TimingAndDebounceDiagram: React.FC<TimingAndDebounceDiagramProps> =
           />
 
           {/* Clean Schmitt-triggered output CLK_MANUAL (inverted active-HIGH pulse) */}
-          <line x1="533" y1="88" x2="533" y2="178" className="diagram-line stroke-slate-200 dark:stroke-slate-800" strokeDasharray="2 2" strokeWidth="0.8" />
-          <line x1="704" y1="54" x2="704" y2="178" className="diagram-line stroke-slate-200 dark:stroke-slate-800" strokeDasharray="2 2" strokeWidth="0.8" />
+          <line x1="533" y1="88" x2="533" y2="178" className="diagram-muted-line stroke-slate-200 dark:stroke-slate-800" strokeDasharray="2 2" strokeWidth="0.8" />
+          <line x1="704" y1="54" x2="704" y2="178" className="diagram-muted-line stroke-slate-200 dark:stroke-slate-800" strokeDasharray="2 2" strokeWidth="0.8" />
 
           <text x="462" y="150" textAnchor="end" fontFamily="IBM Plex Mono, monospace" fontSize="7.5" className="diagram-muted fill-slate-500">
             U2A Out
@@ -700,7 +700,7 @@ const DipPackageSvg: React.FC<{ spec: DipSpec }> = ({ spec }) => {
         cx={bodyX + 10}
         cy="24"
         r="2.4"
-        className="fill-slate-700 dark:fill-slate-300"
+        className="diagram-dot fill-slate-700 dark:fill-slate-300"
       />
 
       {/* Package Center Label */}
@@ -736,7 +736,7 @@ const DipPackageSvg: React.FC<{ spec: DipSpec }> = ({ spec }) => {
               y={y - 3.5}
               width="10"
               height="7"
-              className="fill-slate-200 dark:fill-slate-700 stroke-slate-600 dark:stroke-slate-400"
+              className="diagram-pin fill-slate-200 dark:fill-slate-700 stroke-slate-600 dark:stroke-slate-400"
               strokeWidth="0.9"
             />
             <text
@@ -772,7 +772,7 @@ const DipPackageSvg: React.FC<{ spec: DipSpec }> = ({ spec }) => {
               y={y - 3.5}
               width="10"
               height="7"
-              className="fill-slate-200 dark:fill-slate-700 stroke-slate-600 dark:stroke-slate-400"
+              className="diagram-pin fill-slate-200 dark:fill-slate-700 stroke-slate-600 dark:stroke-slate-400"
               strokeWidth="0.9"
             />
             <text
@@ -830,84 +830,109 @@ export const DipPinoutGallery: React.FC<DipPinoutGalleryProps> = ({
         dir="ltr"
         className="print-diagram border border-slate-200 dark:border-slate-800/90 bg-slate-50/70 dark:bg-[#0A0D14] rounded-[3px] p-3 flex flex-col gap-3"
       >
-        <div className="no-print flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-800 pb-2.5">
-          <div className="inline-flex flex-wrap items-center gap-1 bg-white dark:bg-[#111620] border border-slate-200 dark:border-slate-800 p-0.5 rounded-[2px]">
-            {DIP_SPECS.map((spec) => {
-              const active = spec.id === selected.id;
-              return (
-                <button
-                  key={spec.id}
-                  type="button"
-                  onClick={() => setSelectedId(spec.id)}
-                  className={`px-2.5 py-1 text-[11px] font-mono rounded-[1px] transition-colors cursor-pointer whitespace-nowrap ${
-                    active
-                      ? 'bg-amber-600 dark:bg-amber-500 text-white dark:text-slate-950 font-semibold'
-                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
-                  }`}
-                >
-                  {spec.part} ({spec.pkg})
-                </button>
-              );
-            })}
+        {/* Interactive Single-IC Screen Inspector */}
+        <div className="print:hidden flex flex-col gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-800 pb-2.5">
+            <div className="inline-flex flex-wrap items-center gap-1 bg-white dark:bg-[#111620] border border-slate-200 dark:border-slate-800 p-0.5 rounded-[2px]">
+              {DIP_SPECS.map((spec) => {
+                const active = spec.id === selected.id;
+                return (
+                  <button
+                    key={spec.id}
+                    type="button"
+                    onClick={() => setSelectedId(spec.id)}
+                    className={`px-2.5 py-1 text-[11px] font-mono rounded-[1px] transition-colors cursor-pointer whitespace-nowrap ${
+                      active
+                        ? 'bg-amber-600 dark:bg-amber-500 text-white dark:text-slate-950 font-semibold'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+                    }`}
+                  >
+                    {spec.part} ({spec.pkg})
+                  </button>
+                );
+              })}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => handleSpotlight(selected)}
+              className="text-[11px] font-mono text-amber-700 dark:text-amber-400 hover:underline cursor-pointer whitespace-nowrap"
+            >
+              Highlight {selected.designators} on PCB →
+            </button>
           </div>
 
-          <button
-            type="button"
-            onClick={() => handleSpotlight(selected)}
-            className="text-[11px] font-mono text-amber-700 dark:text-amber-400 hover:underline cursor-pointer whitespace-nowrap"
-          >
-            Highlight {selected.designators} on PCB →
-          </button>
+          <div className={`grid gap-4 items-center ${compact ? 'grid-cols-1' : 'grid-cols-1 md:grid-cols-[1.25fr_1fr]'}`}>
+            <div className="max-w-[340px] w-full mx-auto">
+              <DipPackageSvg spec={selected} />
+            </div>
+
+            <div className="flex flex-col gap-2 text-xs font-mono border-t md:border-t-0 md:border-s border-slate-200 dark:border-slate-800 pt-3 md:pt-0 md:ps-4">
+              <div className="text-slate-900 dark:text-slate-100 font-semibold">
+                {selected.part} · {selected.pkg}
+              </div>
+              <div className="font-sans text-slate-600 dark:text-slate-400 leading-relaxed">
+                {selected.titleEn}
+              </div>
+              <div className="pt-1 border-t border-slate-200 dark:border-slate-800/80 flex flex-col gap-1 text-[11px] text-slate-600 dark:text-slate-400">
+                <span>
+                  <strong className="text-slate-900 dark:text-slate-200">Ref:</strong> {selected.designators}
+                </span>
+                {selected.id === '74hc192' && (
+                  <>
+                    <span>
+                      <strong className="text-amber-700 dark:text-amber-400">Clock Rule:</strong> Idle unused clock HIGH (+5V)
+                    </span>
+                    <span>
+                      <strong className="text-amber-700 dark:text-amber-400">Preset 100:</strong> U6.P0=5V; all other P=0V
+                    </span>
+                  </>
+                )}
+                {selected.id === '74hc4511' && (
+                  <>
+                    <span>
+                      <strong className="text-amber-700 dark:text-amber-400">Latch Control:</strong> LE=GND (Transparent), /LT=/BI=5V
+                    </span>
+                    <span>
+                      <strong className="text-amber-700 dark:text-amber-400">Output Drive:</strong> 330Ω series to 5161AS CC
+                    </span>
+                  </>
+                )}
+                {selected.id === 'ne555' && (
+                  <>
+                    <span>
+                      <strong className="text-amber-700 dark:text-amber-400">Sweep:</strong> R2=R3=3.3kΩ, RV1=0–100kΩ, C3=15µF
+                    </span>
+                    <span>
+                      <strong className="text-amber-700 dark:text-amber-400">Decoupling:</strong> C4=10nF on Pin 5 CV
+                    </span>
+                  </>
+                )}
+              </div>
+            </div>
+          </div>
         </div>
 
-        <div className={`grid gap-4 items-center ${compact ? 'grid-cols-1' : 'grid-cols-1 md:grid-cols-[1.25fr_1fr]'}`}>
-          <div className="max-w-[340px] w-full mx-auto">
-            <DipPackageSvg spec={selected} />
-          </div>
-
-          <div className="flex flex-col gap-2 text-xs font-mono border-t md:border-t-0 md:border-s border-slate-200 dark:border-slate-800 pt-3 md:pt-0 md:ps-4">
-            <div className="text-slate-900 dark:text-slate-100 font-semibold">
-              {selected.part} · {selected.pkg}
+        {/* Print-Only Complete 3-Column DIP Package Blueprint Grid */}
+        <div className="hidden print:grid print:grid-cols-3 print:gap-3 print:items-start">
+          {DIP_SPECS.map((spec) => (
+            <div
+              key={`print-${spec.id}`}
+              className="border border-slate-300 rounded-[2px] p-2 flex flex-col gap-1.5 bg-white"
+            >
+              <div className="border-b border-slate-300 pb-1 flex items-baseline justify-between gap-1 font-mono text-[9.5px] font-bold text-slate-900">
+                <span>{spec.part}</span>
+                <span className="text-slate-600 font-normal">{spec.pkg}</span>
+              </div>
+              <DipPackageSvg spec={spec} />
+              <div className="border-t border-slate-200 pt-1 text-[8.5px] font-mono text-slate-700 leading-snug">
+                <div>Ref: {spec.designators}</div>
+                {spec.id === '74hc192' && <div>Idle clock HIGH · U6.P0=5V</div>}
+                {spec.id === '74hc4511' && <div>LE=GND · /LT=/BI=5V · 330Ω</div>}
+                {spec.id === 'ne555' && <div>C3=15µF · C4=10nF · 0.46–9.7Hz</div>}
+              </div>
             </div>
-            <div className="font-sans text-slate-600 dark:text-slate-400 leading-relaxed">
-              {selected.titleEn}
-            </div>
-            <div className="pt-1 border-t border-slate-200 dark:border-slate-800/80 flex flex-col gap-1 text-[11px] text-slate-600 dark:text-slate-400">
-              <span>
-                <strong className="text-slate-900 dark:text-slate-200">Ref:</strong> {selected.designators}
-              </span>
-              {selected.id === '74hc192' && (
-                <>
-                  <span>
-                    <strong className="text-amber-700 dark:text-amber-400">Clock Rule:</strong> Idle unused clock HIGH (+5V)
-                  </span>
-                  <span>
-                    <strong className="text-amber-700 dark:text-amber-400">Preset 100:</strong> U6.P0=5V; all other P=0V
-                  </span>
-                </>
-              )}
-              {selected.id === '74hc4511' && (
-                <>
-                  <span>
-                    <strong className="text-amber-700 dark:text-amber-400">Latch Control:</strong> LE=GND (Transparent), /LT=/BI=5V
-                  </span>
-                  <span>
-                    <strong className="text-amber-700 dark:text-amber-400">Output Drive:</strong> 330Ω series to 5161AS CC
-                  </span>
-                </>
-              )}
-              {selected.id === 'ne555' && (
-                <>
-                  <span>
-                    <strong className="text-amber-700 dark:text-amber-400">Sweep:</strong> R2=R3=3.3kΩ, RV1=0–100kΩ, C3=15µF
-                  </span>
-                  <span>
-                    <strong className="text-amber-700 dark:text-amber-400">Decoupling:</strong> C4=10nF on Pin 5 CV
-                  </span>
-                </>
-              )}
-            </div>
-          </div>
+          ))}
         </div>
       </div>
 
@@ -1045,7 +1070,7 @@ const PinLogicTag: React.FC<{ x: number; y: number; wire: WireVisual }> = ({ x, 
         width={w}
         height="13"
         rx="1.5"
-        className={badgeRectClass(wire.tone)}
+        className={`diagram-tag-rect ${badgeRectClass(wire.tone)}`}
         strokeWidth="0.9"
       />
       <text
@@ -1662,7 +1687,8 @@ export const LogicGateSchematicExplorer: React.FC<LogicGateSchematicExplorerProp
                 : 'Schematic B — 0–100 Combinational Interlock & 1.0 µs Pulse Stretchers'}
             </span>
             <span className="font-mono text-[10.5px] text-slate-500 dark:text-slate-400 print-muted">
-              Vector: {presets.find((p) => p.id === vector)?.label} · Click any IEEE gate symbol to inspect pinout &amp; spotlight PCB
+              Vector: {presets.find((p) => p.id === vector)?.label}
+              <span className="no-print"> · Click any IEEE gate symbol to inspect pinout &amp; spotlight PCB</span>
             </span>
           </div>
 
@@ -1709,9 +1735,9 @@ export const LogicGateSchematicExplorer: React.FC<LogicGateSchematicExplorerProp
         </div>
 
         {/* ==================== VECTOR IEEE/ANSI SCHEMATIC CANVAS ==================== */}
-        <div className="overflow-x-auto bg-white dark:bg-[#080B11] border border-slate-200/90 dark:border-slate-800/80 rounded-[2px] p-2">
+        <div className="print-diagram-canvas overflow-x-auto print:overflow-visible bg-white dark:bg-[#080B11] border border-slate-200/90 dark:border-slate-800/80 rounded-[2px] p-2">
           {isClockMux ? (
-            <svg viewBox="0 0 860 300" className="w-full min-w-[700px] h-auto block select-none">
+            <svg viewBox="0 0 860 300" className="w-full min-w-[700px] print:min-w-0 h-auto block select-none">
               <defs>
                 <marker id="clkArrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="5" markerHeight="5" orient="auto">
                   <path d="M 0 1 L 7 4 L 0 7 z" className="fill-slate-600 dark:fill-slate-300" />
@@ -1748,7 +1774,7 @@ export const LogicGateSchematicExplorer: React.FC<LogicGateSchematicExplorerProp
 
               {/* Wire: U3 Pin 4 (1Y CLK_MAIN) -> Split to U7A:1 & U7B:4 */}
               <line x1="364" y1="102" x2="486" y2="102" className={wireStrokeClass(sigs.clkMain.tone)} strokeWidth="1.9" />
-              <circle cx="486" cy="102" r="2.6" className="fill-amber-600 dark:fill-amber-400" />
+              <circle cx="486" cy="102" r="2.6" className="diagram-dot fill-amber-600 dark:fill-amber-400" />
               <polyline points="486,102 486,74 522,74" fill="none" className={wireStrokeClass(sigs.clkMain.tone)} strokeWidth="1.7" />
               <polyline points="486,102 486,174 522,174" fill="none" className={wireStrokeClass(sigs.clkMain.tone)} strokeWidth="1.7" />
               <PinLogicTag x={426} y={90} wire={sigs.clkMain} />
@@ -1758,7 +1784,7 @@ export const LogicGateSchematicExplorer: React.FC<LogicGateSchematicExplorerProp
 
               {/* Wire: SW3 DIR_SEL -> U7A:2 and tap to U8A:1 */}
               <polyline points="418,236 456,236 456,104 522,104" fill="none" className={wireStrokeClass(sigs.dirSel.tone)} strokeWidth="1.7" />
-              <circle cx="456" cy="236" r="2.6" className="fill-slate-600 dark:fill-slate-300" />
+              <circle cx="456" cy="236" r="2.6" className="diagram-dot fill-slate-600 dark:fill-slate-300" />
               <line x1="456" y1="236" x2="478" y2="236" className={wireStrokeClass(sigs.dirSel.tone)} strokeWidth="1.7" />
               <PinLogicTag x={488} y={118} wire={sigs.dirSel} />
               <text x="412" y="266" textAnchor="middle" fontFamily="IBM Plex Mono, monospace" fontSize="7.5" className={wireTextClass(sigs.dirSel.tone)}>
@@ -2003,7 +2029,7 @@ export const LogicGateSchematicExplorer: React.FC<LogicGateSchematicExplorerProp
               <text x="766" y="191" fontFamily="IBM Plex Mono, monospace" fontSize="8" className="fill-amber-700 dark:fill-amber-400">Pin 4 CPD↓</text>
             </svg>
           ) : (
-            <svg viewBox="0 0 860 324" className="w-full min-w-[700px] h-auto block select-none">
+            <svg viewBox="0 0 860 324" className="w-full min-w-[700px] print:min-w-0 h-auto block select-none">
               <defs>
                 <marker id="lockArrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="5" markerHeight="5" orient="auto">
                   <path d="M 0 1 L 7 4 L 0 7 z" className="fill-slate-600 dark:fill-slate-300" />
@@ -2019,7 +2045,7 @@ export const LogicGateSchematicExplorer: React.FC<LogicGateSchematicExplorerProp
 
               {/* ---- Wires: H_Q3 -> Split to U8D:9 & D2(A) ---- */}
               <line x1="112" y1="106" x2="152" y2="106" className={wireStrokeClass(sigs.hQ3.tone)} strokeWidth="1.8" />
-              <circle cx="152" cy="106" r="2.7" className="fill-slate-700 dark:fill-slate-200" />
+              <circle cx="152" cy="106" r="2.7" className="diagram-dot fill-slate-700 dark:fill-slate-200" />
               {/* Branch 1: H_Q3 -> U8D:9 */}
               <line x1="152" y1="106" x2="188" y2="106" className={wireStrokeClass(sigs.hQ3.tone)} strokeWidth="1.8" />
               <PinLogicTag x={134} y={95} wire={sigs.hQ3} />
@@ -2182,7 +2208,7 @@ export const LogicGateSchematicExplorer: React.FC<LogicGateSchematicExplorerProp
                 </text>
 
                 {/* Shunt C7 & R30 to GND */}
-                <circle cx="542" cy="115" r="2.3" className="fill-slate-600 dark:fill-slate-300" />
+                <circle cx="542" cy="115" r="2.3" className="diagram-dot fill-slate-600 dark:fill-slate-300" />
                 <line x1="542" y1="115" x2="542" y2="132" className="diagram-line stroke-slate-500" strokeWidth="1.2" />
                 <line x1="533" y1="132" x2="551" y2="132" className="diagram-line stroke-slate-500" strokeWidth="1.5" />
                 <line x1="533" y1="136" x2="551" y2="136" className="diagram-line stroke-slate-500" strokeWidth="1.5" />
@@ -2254,7 +2280,7 @@ export const LogicGateSchematicExplorer: React.FC<LogicGateSchematicExplorerProp
                 </text>
 
                 {/* Shunt C8 & R31 to GND */}
-                <circle cx="468" cy="256" r="2.3" className="fill-slate-600 dark:fill-slate-300" />
+                <circle cx="468" cy="256" r="2.3" className="diagram-dot fill-slate-600 dark:fill-slate-300" />
                 <line x1="468" y1="256" x2="468" y2="274" className="diagram-line stroke-slate-500" strokeWidth="1.2" />
                 <line x1="459" y1="274" x2="477" y2="274" className="diagram-line stroke-slate-500" strokeWidth="1.5" />
                 <line x1="459" y1="278" x2="477" y2="278" className="diagram-line stroke-slate-500" strokeWidth="1.5" />
@@ -2356,25 +2382,25 @@ export const LogicGateSchematicExplorer: React.FC<LogicGateSchematicExplorerProp
                   onClick={() => handleSelectGateOnly(gate)}
                   className={`w-full text-left px-3 py-2 flex items-center justify-between gap-2 transition-colors cursor-pointer ${
                     selected
-                      ? 'bg-amber-50/90 dark:bg-amber-500/12'
+                      ? 'bg-amber-50/90 dark:bg-amber-500/12 print:bg-slate-100'
                       : 'hover:bg-slate-50 dark:hover:bg-slate-800/40'
                   }`}
                 >
                   <div className="flex flex-col min-w-0 gap-0.5">
                     <span
                       className={`font-mono text-[11px] font-semibold truncate ${
-                        selected ? 'text-amber-800 dark:text-amber-300' : 'text-slate-900 dark:text-slate-200 print-ink'
+                        selected ? 'text-amber-800 dark:text-amber-300 print-ink' : 'text-slate-900 dark:text-slate-200 print-ink'
                       }`}
                     >
                       {gate.refLabel}
                     </span>
-                    <span className="font-mono text-[10px] text-slate-500 dark:text-slate-400 truncate">
+                    <span className="font-mono text-[10px] text-slate-500 dark:text-slate-400 print-muted truncate">
                       {ev.inputSummary}
                     </span>
                   </div>
 
                   <span
-                    className={`font-mono text-[11px] font-semibold tabular-nums shrink-0 px-1.5 py-0.5 border rounded-[1px] ${
+                    className={`font-mono text-[11px] font-semibold tabular-nums shrink-0 px-1.5 py-0.5 border rounded-[1px] print:bg-white print:text-slate-900 print:border-slate-500 ${
                       ev.outputVisual.tone === 'critical'
                         ? 'text-rose-700 dark:text-rose-300 border-rose-300 dark:border-rose-500/40 bg-rose-50 dark:bg-rose-950/60'
                         : ev.outputVisual.tone === 'low'

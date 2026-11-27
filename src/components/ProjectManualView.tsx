@@ -629,7 +629,7 @@ const ChapterHeader: React.FC<ChapterHeaderProps> = ({
   onSpotlight,
   spotlightText,
 }) => (
-  <div className="pt-8 border-t border-slate-200 dark:border-slate-800/90 flex flex-wrap items-end justify-between gap-4">
+  <div className="print-chapter-header pt-8 print:pt-5 border-t border-slate-200 dark:border-slate-800/90 flex flex-wrap items-end justify-between gap-4">
     <div className="flex items-baseline gap-4 min-w-0">
       <span
         aria-hidden="true"
@@ -847,6 +847,8 @@ export const ProjectManualView: React.FC<ProjectManualViewProps> = ({
     });
   }, [bomCategory, bomQuery]);
 
+  const filteredBomIdSet = useMemo(() => new Set(filteredBom.map((i) => i.id)), [filteredBom]);
+
   const totalBomQty = useMemo(() => BOM_ITEMS.reduce((acc, it) => acc + it.qty, 0), []);
 
   const bomCategories: BomFilterCategory[] = [
@@ -863,11 +865,11 @@ export const ProjectManualView: React.FC<ProjectManualViewProps> = ({
   const monographContent = (
     <article
       className={`min-w-0 flex-1 flex flex-col ${
-        isDocked ? 'gap-10' : 'max-w-[76ch] gap-14'
+        isDocked ? 'gap-10' : 'max-w-[76ch] gap-14 print:max-w-none print:w-full print:gap-7'
       }`}
     >
       {/* ==================== ARCHITECTURAL COVER TITLE BLOCK ==================== */}
-      <section className="print-surface print-avoid-break pb-7 border-b border-slate-200 dark:border-slate-800/90 flex flex-col gap-5">
+      <section className="print-surface print-avoid-break pb-7 print:pb-5 border-b border-slate-200 dark:border-slate-800/90 print:border-b-2 print:border-slate-900 flex flex-col gap-5 print:gap-4">
         <div className={`flex items-start justify-between gap-5 ${isDocked ? 'flex-col' : 'flex-col sm:flex-row'}`}>
           <div className="flex items-start gap-4 min-w-0 flex-1">
             {/* Dedicated Modern Academy Institutional Emblem Slot */}
@@ -938,15 +940,60 @@ export const ProjectManualView: React.FC<ProjectManualViewProps> = ({
           )}
         </div>
 
-        {/* Clean Hairline Board Specification Row */}
+        {/* Clean Hairline Board Specification Row (Screen) */}
         <div
           dir="ltr"
-          className="pt-3 border-t border-slate-200 dark:border-slate-800/80 flex flex-wrap items-center justify-between gap-2 text-xs font-mono tabular-nums text-slate-600 dark:text-slate-400 print-muted"
+          className="print:hidden pt-3 border-t border-slate-200 dark:border-slate-800/80 flex flex-wrap items-center justify-between gap-2 text-xs font-mono tabular-nums text-slate-600 dark:text-slate-400"
         >
-          <span className="text-slate-800 dark:text-slate-300 print-ink">
+          <span className="text-slate-800 dark:text-slate-300">
             180 × 125 mm · 2-Layer FR-4 · 85 THT Parts · 12 DIP ICs · 5.00V DC
           </span>
           <span className="text-slate-500 dark:text-slate-500">Doc. Rev 1.0</span>
+        </div>
+
+        {/* Formal A4 Print Cover Metadata & Hardware Specification Table */}
+        <div className="hidden print:flex flex-col gap-3 pt-2 border-t border-slate-400">
+          <div
+            dir="ltr"
+            className="flex flex-wrap items-center justify-between gap-2 text-[9.5px] font-mono tabular-nums text-slate-700"
+          >
+            <span>Document ID: <strong className="text-slate-900">MA-TH3-BCD100-REV1</strong></span>
+            <span>Revision: <strong className="text-slate-900">Rev 1.0 (Archival Monograph)</strong></span>
+            <span>Date: <strong className="text-slate-900">2026-11-27</strong></span>
+          </div>
+
+          <table className="w-full border border-slate-400 text-[9.5px] font-mono" dir={isPureAr ? 'rtl' : 'ltr'}>
+            <tbody>
+              <tr className="border-b border-slate-300">
+                <td className="py-1.5 px-2.5 font-semibold text-slate-900 border-e border-slate-300 w-1/4">
+                  {isPureAr ? 'أبعاد اللوحة' : 'Board Footprint'}
+                </td>
+                <td className="py-1.5 px-2.5 text-slate-800 border-e border-slate-300 w-1/4" dir="ltr">
+                  180 × 125 mm (2-Layer FR-4)
+                </td>
+                <td className="py-1.5 px-2.5 font-semibold text-slate-900 border-e border-slate-300 w-1/4">
+                  {isPureAr ? 'المكونات والشرائح' : 'Assembly BOM'}
+                </td>
+                <td className="py-1.5 px-2.5 text-slate-800 w-1/4" dir="ltr">
+                  85 THT Parts · 12 DIP ICs
+                </td>
+              </tr>
+              <tr>
+                <td className="py-1.5 px-2.5 font-semibold text-slate-900 border-e border-slate-300">
+                  {isPureAr ? 'التغذية والحماية' : 'Supply & Protection'}
+                </td>
+                <td className="py-1.5 px-2.5 text-slate-800 border-e border-slate-300" dir="ltr">
+                  5.00V DC · 500mA PPTC + 1N5819
+                </td>
+                <td className="py-1.5 px-2.5 font-semibold text-slate-900 border-e border-slate-300">
+                  {isPureAr ? 'النطاق والمذبذب' : 'Range & Timebase'}
+                </td>
+                <td className="py-1.5 px-2.5 text-slate-800" dir="ltr">
+                  000–100 Mod-101 · 0.46–9.7 Hz
+                </td>
+              </tr>
+            </tbody>
+          </table>
         </div>
 
         {/* Functional Language Switcher */}
@@ -985,6 +1032,39 @@ export const ProjectManualView: React.FC<ProjectManualViewProps> = ({
           </div>
         )}
       </section>
+
+      {/* ==================== PRINT-ONLY TABLE OF CONTENTS & REVISION BLOCK ==================== */}
+      {!isDocked && (
+        <section className="hidden print:block print-avoid-break pb-4 border-b border-slate-300">
+          <div className="flex items-baseline justify-between mb-2">
+            <h2 className="text-xs font-mono font-bold text-slate-900">
+              {isPureAr ? 'فهرس الأقسام الهندسية (الفصول 01–08)' : 'Table of Contents — Engineering Sections (Chapters 01–08)'}
+            </h2>
+            <span dir="ltr" className="text-[9px] font-mono text-slate-600">
+              {showEn && showAr ? 'Bilingual Archival Edition (EN / AR)' : isPureAr ? 'النسخة العربية الكاملة' : 'English Archival Edition'}
+            </span>
+          </div>
+
+          <div className="grid grid-cols-2 gap-x-6 gap-y-1 text-[10px] border-y border-slate-300 py-2">
+            {CHAPTERS.map((ch) => (
+              <div key={`toc-${ch.id}`} className="flex items-baseline gap-2 leading-snug">
+                <span className="font-mono font-bold text-slate-900 tabular-nums shrink-0">{ch.num}</span>
+                <span className="text-slate-800 truncate">
+                  {isPureAr ? ch.titleAr : showAr && showEn ? `${ch.titleEn} · ${ch.titleAr}` : ch.titleEn}
+                </span>
+              </div>
+            ))}
+          </div>
+
+          <div
+            dir="ltr"
+            className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[9px] font-mono text-slate-600"
+          >
+            <span>Rev 1.0 — Full Discrete 74HC Schematic Equations, Pinouts, Bench Verification &amp; 85-Part THT BOM</span>
+            <span>Modern Academy · Maadi · TH-3/4260005</span>
+          </div>
+        </section>
+      )}
 
       {/* ==================== CHAPTER 01: SYSTEM ARCHITECTURE & SIGNAL FLOW ==================== */}
       <section id={CHAPTERS[0].id} className="scroll-mt-24 flex flex-col gap-6">
@@ -1360,9 +1440,9 @@ export const ProjectManualView: React.FC<ProjectManualViewProps> = ({
               </span>
             )}
           </div>
-          <div className="overflow-x-auto border-y border-slate-200 dark:border-slate-800/90 bg-white dark:bg-transparent">
+          <div className="overflow-x-auto print:overflow-visible border-y border-slate-200 dark:border-slate-800/90 bg-white dark:bg-transparent">
             <table className="w-full text-left border-collapse text-xs">
-              <thead className="sticky top-0 bg-slate-50/95 dark:bg-[#0D1119]/95 backdrop-blur-xs border-b border-slate-200 dark:border-slate-800">
+              <thead className="sticky print:static top-0 bg-slate-50/95 dark:bg-[#0D1119]/95 backdrop-blur-xs border-b border-slate-200 dark:border-slate-800">
                 <tr className="text-[11px] font-mono text-slate-600 dark:text-slate-400">
                   <th className="py-2 px-2 text-center font-medium">MR (14)</th>
                   <th className="py-2 px-2 text-center font-medium">/PL (11)</th>
@@ -1410,9 +1490,9 @@ export const ProjectManualView: React.FC<ProjectManualViewProps> = ({
               </span>
             )}
           </div>
-          <div className="overflow-x-auto border-y border-slate-200 dark:border-slate-800/90 bg-white dark:bg-transparent">
+          <div className="overflow-x-auto print:overflow-visible border-y border-slate-200 dark:border-slate-800/90 bg-white dark:bg-transparent">
             <table className="w-full text-left border-collapse text-xs">
-              <thead className="sticky top-0 bg-slate-50/95 dark:bg-[#0D1119]/95 backdrop-blur-xs border-b border-slate-200 dark:border-slate-800">
+              <thead className="sticky print:static top-0 bg-slate-50/95 dark:bg-[#0D1119]/95 backdrop-blur-xs border-b border-slate-200 dark:border-slate-800">
                 <tr className="text-[11px] font-mono text-slate-600 dark:text-slate-400">
                   <th className="py-2.5 pe-3 font-medium whitespace-nowrap">State</th>
                   <th className="py-2.5 px-2 font-medium text-center">H_Q3</th>
@@ -1597,9 +1677,9 @@ export const ProjectManualView: React.FC<ProjectManualViewProps> = ({
               Units Digit = {expU}
             </span>
           </div>
-          <div className="overflow-x-auto border-y border-slate-200 dark:border-slate-800/90 max-h-[340px] bg-white dark:bg-transparent">
+          <div className="overflow-x-auto print:overflow-visible border-y border-slate-200 dark:border-slate-800/90 max-h-[340px] print:max-h-none bg-white dark:bg-transparent">
             <table className="w-full text-center border-collapse text-xs">
-              <thead className="sticky top-0 bg-slate-50/95 dark:bg-[#0D1119]/95 backdrop-blur-xs border-b border-slate-200 dark:border-slate-800">
+              <thead className="sticky print:static top-0 bg-slate-50/95 dark:bg-[#0D1119]/95 backdrop-blur-xs border-b border-slate-200 dark:border-slate-800">
                 <tr className="text-[11px] font-mono text-slate-600 dark:text-slate-400">
                   <th className="py-2 px-2 text-left font-medium">Digit</th>
                   <th className="py-2 px-1.5 font-medium">Q3</th>
@@ -1839,9 +1919,9 @@ export const ProjectManualView: React.FC<ProjectManualViewProps> = ({
           <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-200 print-ink">
             {isPureAr ? 'جدول 7.1 — مصفوفة تشخيص الأعطال الميداني' : 'Table 7.1 — Hardware Fault Diagnosis Matrix'}
           </h3>
-          <div className="overflow-x-auto border-y border-slate-200 dark:border-slate-800/90 bg-white dark:bg-transparent">
+          <div className="overflow-x-auto print:overflow-visible border-y border-slate-200 dark:border-slate-800/90 bg-white dark:bg-transparent">
             <table className="w-full text-start border-collapse text-xs">
-              <thead className="sticky top-0 bg-slate-50/95 dark:bg-[#0D1119]/95 border-b border-slate-200 dark:border-slate-800">
+              <thead className="sticky print:static top-0 bg-slate-50/95 dark:bg-[#0D1119]/95 border-b border-slate-200 dark:border-slate-800">
                 <tr className="text-[11px] font-mono text-slate-600 dark:text-slate-400">
                   <th className="py-2.5 pe-3 font-medium">{isPureAr ? 'العرض الظاهر' : 'Observed Symptom'}</th>
                   <th className="py-2.5 px-3 font-medium">{isPureAr ? 'السبب الجذري' : 'Likely Root Cause'}</th>
@@ -1936,9 +2016,22 @@ export const ProjectManualView: React.FC<ProjectManualViewProps> = ({
           </div>
         </div>
 
-        <div className="overflow-x-auto border-y border-slate-200 dark:border-slate-800/90 max-h-[460px] bg-white dark:bg-transparent">
+        {/* Print-Only Complete BOM Header */}
+        <div
+          dir="ltr"
+          className="hidden print:flex items-baseline justify-between text-xs font-mono text-slate-900 pb-1 border-b border-slate-400"
+        >
+          <span className="font-semibold">
+            {isPureAr ? 'قائمة المكونات الكاملة (85 قطعة)' : 'Complete 85-Part Through-Hole Bill of Materials'}
+          </span>
+          <span className="tabular-nums text-slate-700">
+            {BOM_ITEMS.length} line items · {totalBomQty} THT parts
+          </span>
+        </div>
+
+        <div className="overflow-x-auto print:overflow-visible border-y border-slate-200 dark:border-slate-800/90 max-h-[460px] print:max-h-none bg-white dark:bg-transparent">
           <table className="w-full text-left border-collapse text-xs" dir="ltr">
-            <thead className="sticky top-0 bg-slate-50/95 dark:bg-[#0D1119]/95 backdrop-blur-xs border-b border-slate-200 dark:border-slate-800 z-10">
+            <thead className="sticky print:static top-0 bg-slate-50/95 dark:bg-[#0D1119]/95 backdrop-blur-xs border-b border-slate-200 dark:border-slate-800 z-10">
               <tr className="text-[11px] font-mono text-slate-600 dark:text-slate-400">
                 <th className="py-2.5 pe-3 font-medium whitespace-nowrap">Ref</th>
                 <th className="py-2.5 px-2 font-medium whitespace-nowrap">Part / Value</th>
@@ -1948,10 +2041,16 @@ export const ProjectManualView: React.FC<ProjectManualViewProps> = ({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200/80 dark:divide-slate-800/60">
-              {filteredBom.map((item) => {
+              {BOM_ITEMS.map((item) => {
                 const refs = expandBomDesignators(item.designators);
+                const matchesScreenFilter = filteredBomIdSet.has(item.id);
                 return (
-                  <tr key={item.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/35 transition-colors align-top">
+                  <tr
+                    key={item.id}
+                    className={`hover:bg-slate-50 dark:hover:bg-slate-800/35 transition-colors align-top ${
+                      matchesScreenFilter ? '' : 'hidden print:table-row'
+                    }`}
+                  >
                     <td className="py-2.5 pe-3 font-mono font-semibold text-amber-700 dark:text-amber-300 print-ink whitespace-nowrap">
                       {item.designators}
                     </td>
@@ -2089,7 +2188,7 @@ export const ProjectManualView: React.FC<ProjectManualViewProps> = ({
   return (
     <div
       dir={isPureAr ? 'rtl' : 'ltr'}
-      className={`max-w-[1180px] mx-auto px-5 sm:px-8 py-8 ${isPureAr ? 'font-arabic' : ''}`}
+      className={`max-w-[1180px] mx-auto px-5 sm:px-8 py-8 print:max-w-none print:px-0 print:py-0 ${isPureAr ? 'font-arabic' : ''}`}
     >
       <div className="flex flex-col lg:flex-row items-start gap-10 lg:gap-14">
         <aside className="no-print w-full lg:w-[240px] shrink-0 lg:sticky lg:top-[76px] flex flex-col gap-6">
