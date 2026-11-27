@@ -1,5 +1,17 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Maximize2, Minimize2, Minus, Plus, Ruler, Scan } from 'lucide-react';
+import {
+  Activity,
+  Eye,
+  EyeOff,
+  Maximize2,
+  Minimize2,
+  Minus,
+  PanelBottom,
+  PanelRight,
+  Plus,
+  Ruler,
+  Scan,
+} from 'lucide-react';
 import { CircuitState, DerivedSignals, SignalState } from '../engine/circuitEngine';
 import {
   BOARD_H_MM,
@@ -11,8 +23,8 @@ import {
   getLocalPads,
   routePcbGeometry,
 } from '../utils/pcbBoardData';
-import { useAcademyBrand } from './AcademyLogo';
 import type { UiLocale } from '../utils/i18n';
+import type { ThemeMode } from '../utils/theme';
 
 export type StageBackdrop = 'slate' | 'esd' | 'obsidian' | 'blueprint';
 
@@ -22,16 +34,26 @@ export interface ProbeInfo {
   detail: string;
 }
 
+const MIN_ZOOM = 0.85;
+const MAX_ZOOM = 5.0;
+
 interface PcbCanvasProps {
   state: CircuitState;
   signals: DerivedSignals;
   showTraces: boolean;
+  onToggleTraces?: () => void;
   showLabels?: boolean;
   onToggleLabels?: () => void;
   locale?: UiLocale;
+  theme?: ThemeMode;
   spotlightRefs?: string[];
   spotlightLabel?: string | null;
   onClearSpotlight?: () => void;
+  rackDockMode?: 'bottom' | 'right';
+  rackVisible?: boolean;
+  onToggleRackDock?: () => void;
+  onToggleRackVisible?: () => void;
+  expandedHeight?: boolean;
   onTogglePower: () => void;
   onToggleMode: () => void;
   onToggleDir: () => void;
@@ -574,9 +596,11 @@ const RealisticSlideSwitch: React.FC<{
         onHover(null);
       }}
     >
+      {/* Expanded invisible hit target for effortless 1.0x clicking */}
+      <rect x={-3.0} y={-3.6} width={11.1} height={7.2} rx={0.9} fill="transparent" />
       {/* Subtle interactive focus ring on hover */}
       {hovered && (
-        <rect x={-2.4} y={-3.1} width={9.9} height={6.2} rx={0.9} fill="none" stroke="#F59E0B" strokeWidth={0.35} />
+        <rect x={-2.5} y={-3.2} width={10.1} height={6.4} rx={0.9} fill="none" stroke="#F59E0B" strokeWidth={0.42} />
       )}
       {/* Cast shadow */}
       <rect x={-1.15} y={-1.85} width={8.3} height={4.6} rx={0.35} fill="rgba(0,0,0,0.45)" />
@@ -642,8 +666,10 @@ const RealisticPushButton: React.FC<{
         onHover(probeInfo);
       }}
     >
+      {/* Expanded invisible hit target for effortless 1.0x clicking */}
+      <rect x={-4.6} y={-4.6} width={9.2} height={9.2} rx={1.0} fill="transparent" />
       {hovered && (
-        <rect x={-3.9} y={-3.9} width={7.8} height={7.8} rx={0.8} fill="none" stroke="#F59E0B" strokeWidth={0.35} />
+        <rect x={-4.0} y={-4.0} width={8.0} height={8.0} rx={0.85} fill="none" stroke="#F59E0B" strokeWidth={0.42} />
       )}
       {/* Cast shadow */}
       <rect x={-2.75} y={-2.7} width={6.3} height={6.3} rx={0.45} fill="rgba(0,0,0,0.45)" />
@@ -679,12 +705,19 @@ export const PcbCanvas: React.FC<PcbCanvasProps> = ({
   state,
   signals,
   showTraces,
+  onToggleTraces,
   showLabels: controlledShowLabels,
   onToggleLabels,
   locale = 'en',
+  theme = 'dark',
   spotlightRefs,
   spotlightLabel,
   onClearSpotlight,
+  rackDockMode = 'bottom',
+  rackVisible = true,
+  onToggleRackDock,
+  onToggleRackVisible,
+  expandedHeight = false,
   onTogglePower,
   onToggleMode,
   onToggleDir,
@@ -695,11 +728,12 @@ export const PcbCanvas: React.FC<PcbCanvasProps> = ({
   onChangeFreq,
 }) => {
   const isAr = locale === 'ar';
-  const { brand } = useAcademyBrand();
   const [probe, setProbe] = useState<ProbeInfo | null>(null);
   const [hoveredNet, setHoveredNet] = useState<string | null>(null);
+  const [rv1Hovered, setRv1Hovered] = useState<boolean>(false);
   const [internalShowLabels, setInternalShowLabels] = useState<boolean>(false);
-  const [backdrop, setBackdrop] = useState<StageBackdrop>('slate');
+  const [backdrop, setBackdrop] = useState<StageBackdrop>(() => (theme === 'light' ? 'blueprint' : 'slate'));
+  const prevThemeRef = useRef<ThemeMode>(theme);
   const [showRulers, setShowRulers] = useState<boolean>(true);
   const [zoom, setZoom] = useState<number>(1);
   const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
@@ -707,6 +741,28 @@ export const PcbCanvas: React.FC<PcbCanvasProps> = ({
   const [isPanning, setIsPanning] = useState<boolean>(false);
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
   const [stageSize, setStageSize] = useState<{ w: number; h: number }>({ w: 960, h: 520 });
+
+  const zoomRef = useRef<number>(zoom);
+  const panRef = useRef<{ x: number; y: number }>(pan);
+  const animRafRef = useRef<number | null>(null);
+
+  zoomRef.current = zoom;
+  panRef.current = pan;
+
+  useEffect(() => {
+    if (prevThemeRef.current !== theme) {
+      prevThemeRef.current = theme;
+      setBackdrop(theme === 'light' ? 'blueprint' : 'slate');
+    }
+  }, [theme]);
+
+  useEffect(() => {
+    return () => {
+      if (animRafRef.current !== null) {
+        window.cancelAnimationFrame(animRafRef.current);
+      }
+    };
+  }, []);
 
   const stageOuterRef = useRef<HTMLDivElement | null>(null);
   const viewportRef = useRef<HTMLDivElement | null>(null);
@@ -768,7 +824,7 @@ export const PcbCanvas: React.FC<PcbCanvasProps> = ({
     const ro = new ResizeObserver(update);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [showRulers, isFullscreen]);
+  }, [showRulers, isFullscreen, expandedHeight, rackDockMode, rackVisible]);
 
   // Track Fullscreen API state
   useEffect(() => {
@@ -779,12 +835,12 @@ export const PcbCanvas: React.FC<PcbCanvasProps> = ({
     return () => document.removeEventListener('fullscreenchange', onFsChange);
   }, []);
 
-  // Compute mathematically calibrated viewBox matching container aspect ratio
+  // Compute mathematically calibrated viewBox (~88% default board fill with zero clipped pads or dimension ticks)
   const viewBoxGeom = useMemo(() => {
-    const padX = 18;
-    const padY = 14;
-    const targetW = BOARD_W_MM + padX * 2; // 216mm generous framing
-    const targetH = BOARD_H_MM + padY * 2; // 153mm generous framing
+    const padX = 11.5;
+    const padY = 8.5;
+    const targetW = BOARD_W_MM + padX * 2; // 203mm (~88.7% horizontal fill)
+    const targetH = BOARD_H_MM + padY * 2; // 142mm (~88.0% vertical fill)
     const containerAspect = Math.max(0.5, stageSize.w / Math.max(1, stageSize.h));
     const targetAspect = targetW / targetH;
 
@@ -810,9 +866,9 @@ export const PcbCanvas: React.FC<PcbCanvasProps> = ({
 
   const clampPan = useCallback(
     (nextPan: { x: number; y: number }, targetZoom: number) => {
-      if (targetZoom <= 1.001) return { x: 0, y: 0 };
-      const maxPanX = (BOARD_W_MM / 2) * (1 - 1 / targetZoom) + 18;
-      const maxPanY = (BOARD_H_MM / 2) * (1 - 1 / targetZoom) + 14;
+      const zoomMargin = Math.max(0.22, 1 - 1 / Math.max(MIN_ZOOM, targetZoom));
+      const maxPanX = (BOARD_W_MM / 2) * zoomMargin + 16;
+      const maxPanY = (BOARD_H_MM / 2) * zoomMargin + 12;
       return {
         x: Math.max(-maxPanX, Math.min(maxPanX, nextPan.x)),
         y: Math.max(-maxPanY, Math.min(maxPanY, nextPan.y)),
@@ -821,20 +877,56 @@ export const PcbCanvas: React.FC<PcbCanvasProps> = ({
     []
   );
 
-  const handleFitBoard = useCallback(() => {
-    setZoom(1);
-    setPan({ x: 0, y: 0 });
+  const cancelAnimation = useCallback(() => {
+    if (animRafRef.current !== null) {
+      window.cancelAnimationFrame(animRafRef.current);
+      animRafRef.current = null;
+    }
   }, []);
+
+  const animateViewTo = useCallback(
+    (targetZoom: number, targetPan: { x: number; y: number }, durationMs = 210) => {
+      cancelAnimation();
+      const startZoom = zoomRef.current;
+      const startPan = panRef.current;
+      const clampedTargetZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, targetZoom));
+      const clampedTargetPan = clampPan(targetPan, clampedTargetZoom);
+      const t0 = performance.now();
+
+      const step = (now: number) => {
+        const raw = Math.min(1, (now - t0) / durationMs);
+        const eased = 1 - Math.pow(1 - raw, 3);
+        const nextZoom = startZoom + (clampedTargetZoom - startZoom) * eased;
+        const nextPan = {
+          x: startPan.x + (clampedTargetPan.x - startPan.x) * eased,
+          y: startPan.y + (clampedTargetPan.y - startPan.y) * eased,
+        };
+        setZoom(nextZoom);
+        setPan(nextPan);
+        if (raw < 1) {
+          animRafRef.current = window.requestAnimationFrame(step);
+        } else {
+          animRafRef.current = null;
+          setZoom(clampedTargetZoom);
+          setPan(clampedTargetPan);
+        }
+      };
+
+      animRafRef.current = window.requestAnimationFrame(step);
+    },
+    [cancelAnimation, clampPan]
+  );
+
+  const handleFitBoard = useCallback(() => {
+    animateViewTo(1, { x: 0, y: 0 }, 220);
+  }, [animateViewTo]);
 
   const handleStepZoom = useCallback(
     (delta: number) => {
-      setZoom((prev) => {
-        const next = Math.max(1, Math.min(4, Math.round((prev + delta) * 20) / 20));
-        setPan((p) => clampPan(p, next));
-        return next;
-      });
+      const next = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, Math.round((zoomRef.current + delta) * 20) / 20));
+      animateViewTo(next, panRef.current, 160);
     },
-    [clampPan]
+    [animateViewTo]
   );
 
   const handleToggleFullscreen = useCallback(() => {
@@ -859,12 +951,13 @@ export const PcbCanvas: React.FC<PcbCanvasProps> = ({
     return () => window.removeEventListener('keydown', onKey);
   }, [handleFitBoard]);
 
-  // Smooth wheel-zoom centered on cursor (1.0x to 4.0x)
+  // Smooth wheel-zoom centered on cursor (0.85x to 5.0x)
   useEffect(() => {
     const el = viewportRef.current;
     if (!el) return;
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
+      cancelAnimation();
       const rect = el.getBoundingClientRect();
       if (rect.width <= 0 || rect.height <= 0) return;
 
@@ -872,7 +965,7 @@ export const PcbCanvas: React.FC<PcbCanvasProps> = ({
       const fy = (e.clientY - rect.top) / rect.height;
 
       const zoomFactor = e.deltaY < 0 ? 1.14 : 1 / 1.14;
-      const nextZoom = Math.max(1, Math.min(4, Math.round(zoom * zoomFactor * 100) / 100));
+      const nextZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, Math.round(zoom * zoomFactor * 100) / 100));
       if (nextZoom === zoom) return;
 
       // Millimeter coordinate currently under cursor
@@ -896,13 +989,45 @@ export const PcbCanvas: React.FC<PcbCanvasProps> = ({
     };
     el.addEventListener('wheel', onWheel, { passive: false });
     return () => el.removeEventListener('wheel', onWheel);
-  }, [zoom, viewBoxGeom, clampPan]);
+  }, [zoom, viewBoxGeom, clampPan, cancelAnimation]);
+
+  const handleStageDoubleClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    if ((e.target as Element | null)?.closest('[data-pcb-interactive="true"]')) return;
+    const el = viewportRef.current;
+    if (!el) return;
+
+    if (zoomRef.current >= 2.2) {
+      handleFitBoard();
+      return;
+    }
+
+    const rect = el.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    const fx = (e.clientX - rect.left) / rect.width;
+    const fy = (e.clientY - rect.top) / rect.height;
+    const targetZoom = 2.4;
+    const mmX = viewBoxGeom.vbX + fx * viewBoxGeom.vbW;
+    const mmY = viewBoxGeom.vbY + fy * viewBoxGeom.vbH;
+    const nextVbW = viewBoxGeom.baseW / targetZoom;
+    const nextVbH = viewBoxGeom.baseH / targetZoom;
+    const nextCenterX = mmX - (fx - 0.5) * nextVbW;
+    const nextCenterY = mmY - (fy - 0.5) * nextVbH;
+
+    animateViewTo(
+      targetZoom,
+      { x: nextCenterX - BOARD_W_MM / 2, y: nextCenterY - BOARD_H_MM / 2 },
+      230
+    );
+  };
 
   const handleStagePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (e.button !== 0) return;
+    const isMiddle = e.button === 1;
+    const isLeft = e.button === 0;
+    if (!isMiddle && !isLeft) return;
     // Never steal clicks from interactive PCB switches, pushbuttons, or trimmer RV1
-    if ((e.target as Element | null)?.closest('[data-pcb-interactive="true"]')) return;
-    if (zoom <= 1.001) return;
+    if (isLeft && (e.target as Element | null)?.closest('[data-pcb-interactive="true"]')) return;
+    if (isMiddle) e.preventDefault();
+    cancelAnimation();
     e.currentTarget.setPointerCapture(e.pointerId);
     panDragRef.current = {
       pointerId: e.pointerId,
@@ -928,7 +1053,7 @@ export const PcbCanvas: React.FC<PcbCanvasProps> = ({
     }
 
     const drag = panDragRef.current;
-    if (!drag || zoom <= 1.001) return;
+    if (!drag) return;
     const dxPx = e.clientX - drag.startClientX;
     const dyPx = e.clientY - drag.startClientY;
     if (!drag.moved && Math.hypot(dxPx, dyPx) < 3) return;
@@ -962,8 +1087,7 @@ export const PcbCanvas: React.FC<PcbCanvasProps> = ({
   // Potentiometer rotation angle (-135 deg at 0.5Hz to +135 deg at 10Hz)
   const potAngle = -135 + ((state.freqHz - 0.5) / 9.5) * 270;
 
-  const academySilk = (brand.nameEn || 'MODERN ACADEMY').trim().toUpperCase();
-  const boardHeaderSilk = `0-100 BCD UP/DOWN COUNTER · MUHAMMAD MAHRAN (TH-3) [${academySilk} — EE DEPARTMENT]`;
+  const boardHeaderSilk = '0/100 BCD UP/DOWN COUNTER · MUHAMMAD MAHRAN (TH-3/4260005)';
 
   const getTrackColor = (netName: string, layer: 'F.Cu' | 'B.Cu'): string => {
     if (!showTraces) {
@@ -1035,22 +1159,22 @@ export const PcbCanvas: React.FC<PcbCanvasProps> = ({
   ];
 
   return (
-    <div ref={stageOuterRef} className={`relative w-full flex flex-col ${isFullscreen ? 'h-screen bg-[#0B0E14]' : ''}`}>
+    <div ref={stageOuterRef} className={`relative w-full flex flex-col ${isFullscreen ? 'h-screen bg-[#F6F7F9] dark:bg-[#0B0E14]' : ''}`}>
       <div
-        className={`relative w-full overflow-hidden border border-white/[0.09] bg-[#0D1119] flex flex-col ${
+        className={`relative w-full overflow-hidden border border-slate-200 dark:border-white/[0.09] bg-white dark:bg-[#0D1119] shadow-xs dark:shadow-none flex flex-col transition-colors duration-200 ${
           isFullscreen ? 'flex-1 rounded-none border-0' : 'rounded-[4px]'
         }`}
       >
-        {/* Hardware Photography Stage Header Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2 bg-[#11151E] border-b border-white/[0.08]">
-          <div className="flex flex-wrap items-center gap-2.5 text-xs text-slate-400">
-            <span className="font-display text-slate-100 font-semibold whitespace-nowrap">
-              {isAr ? 'منصة العرض الهندسي PCB' : 'Hardware Photography Stage'}
+        {/* Ultra-Slim 36px Hardware Photography Stage Header Bar */}
+        <div className="h-9 min-h-[36px] flex items-center justify-between gap-2 px-3 bg-slate-50 dark:bg-[#11151E] border-b border-slate-200 dark:border-white/[0.08] overflow-x-auto">
+          <div className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-400 shrink-0 whitespace-nowrap">
+            <span className="font-display text-[12px] text-slate-900 dark:text-slate-100 font-semibold whitespace-nowrap">
+              {isAr ? 'منصة العرض الهندسي PCB' : 'PCB Stage'}
             </span>
             <span className="hairline-sep" aria-hidden="true" />
-            <span className="tech-ltr text-slate-300">180 × 125 mm FR-4</span>
-            <span aria-hidden="true" className="hidden sm:inline">·</span>
-            <span className="tech-ltr hidden sm:inline">{components.length} THT</span>
+            <span className="tech-ltr text-[11px] font-mono text-slate-700 dark:text-slate-300">180 × 125 mm</span>
+            <span aria-hidden="true" className="hidden lg:inline">·</span>
+            <span className="tech-ltr text-[11px] font-mono hidden lg:inline">{components.length} THT</span>
 
             {/* Real-time CAD cursor coordinate readout */}
             {showRulers && (
@@ -1058,16 +1182,15 @@ export const PcbCanvas: React.FC<PcbCanvasProps> = ({
                 <span className="hairline-sep hidden md:inline-block" aria-hidden="true" />
                 <span
                   dir="ltr"
-                  className="hidden md:inline-flex items-center gap-1.5 font-mono text-[11px] tabular-nums text-slate-300"
+                  className="hidden md:inline-flex items-center gap-1 font-mono text-[11px] tabular-nums text-slate-700 dark:text-slate-300"
                 >
                   <span className="text-slate-500">X:</span>
-                  <span className="w-[50px] text-right text-amber-300">
+                  <span className="w-[46px] text-right text-amber-700 dark:text-amber-300 font-medium">
                     {cursorMm ? `${cursorMm.x.toFixed(1)}` : '—'}
                   </span>
-                  <span className="text-slate-500">mm</span>
-                  <span className="text-slate-600 mx-0.5">·</span>
+                  <span className="text-slate-400 dark:text-slate-600">·</span>
                   <span className="text-slate-500">Y:</span>
-                  <span className="w-[46px] text-right text-amber-300">
+                  <span className="w-[44px] text-right text-amber-700 dark:text-amber-300 font-medium">
                     {cursorMm ? `${cursorMm.y.toFixed(1)}` : '—'}
                   </span>
                   <span className="text-slate-500">mm</span>
@@ -1076,17 +1199,17 @@ export const PcbCanvas: React.FC<PcbCanvasProps> = ({
             )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex items-center gap-1.5 shrink-0 whitespace-nowrap">
             {spotlightSet.size > 0 && (
-              <div className="flex items-center gap-2 type-micro text-amber-300 border-e border-white/[0.08] pe-2.5">
-                <span className="truncate max-w-[180px] tech-ltr">
+              <div className="flex items-center gap-1.5 type-micro text-amber-700 dark:text-amber-300 border-e border-slate-200 dark:border-white/[0.08] pe-2">
+                <span className="truncate max-w-[140px] tech-ltr">
                   {spotlightLabel || Array.from(spotlightSet).slice(0, 3).join(', ')}
                 </span>
                 {onClearSpotlight && (
                   <button
                     type="button"
                     onClick={onClearSpotlight}
-                    className="text-slate-400 hover:text-slate-100 underline underline-offset-2 cursor-pointer whitespace-nowrap"
+                    className="text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 underline underline-offset-2 cursor-pointer whitespace-nowrap"
                   >
                     {isAr ? 'مسح' : 'Clear'}
                   </button>
@@ -1094,42 +1217,62 @@ export const PcbCanvas: React.FC<PcbCanvasProps> = ({
               </div>
             )}
 
+            {/* Live Copper Traces Toggle [T] */}
+            {onToggleTraces && (
+              <button
+                type="button"
+                onClick={onToggleTraces}
+                aria-pressed={showTraces}
+                title={isAr ? 'تبديل المسارات النحاسية الحية [T]' : 'Toggle Live Copper Traces [T]'}
+                className={`inline-flex items-center gap-1 h-6 px-2 rounded-[2px] border font-mono text-[11px] transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  showTraces
+                    ? 'bg-amber-50 dark:bg-[#1D2432] text-amber-800 dark:text-amber-300 border-amber-500/50 dark:border-amber-500/40 font-semibold'
+                    : 'bg-white dark:bg-[#0A0D14] text-slate-600 dark:text-slate-400 border-slate-300 dark:border-white/[0.08] hover:text-slate-900 dark:hover:text-slate-200'
+                }`}
+              >
+                <Activity className="w-3 h-3 shrink-0" />
+                <span>{isAr ? 'المسارات' : 'Traces'}</span>
+              </button>
+            )}
+
+            {/* Reference Designator Labels toggle [L] */}
+            <button
+              type="button"
+              onClick={handleToggleLabels}
+              aria-pressed={showLabels}
+              title={isAr ? 'تبديل تسميات القطع [L]' : 'Toggle Silkscreen Labels [L]'}
+              className={`inline-flex items-center h-6 px-2 rounded-[2px] border font-mono text-[11px] transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                showLabels
+                  ? 'bg-amber-50 dark:bg-[#1D2432] text-amber-800 dark:text-amber-300 border-amber-500/50 dark:border-amber-500/40 font-semibold'
+                  : 'bg-white dark:bg-[#0A0D14] text-slate-600 dark:text-slate-400 border-slate-300 dark:border-white/[0.08] hover:text-slate-900 dark:hover:text-slate-200'
+              }`}
+            >
+              {isAr ? 'الرموز' : 'Labels'}
+            </button>
+
             {/* Toggleable CAD Millimeter Rulers button */}
             <button
               type="button"
               onClick={() => setShowRulers((v) => !v)}
               aria-pressed={showRulers}
-              className={`type-control inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[2px] border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              title={isAr ? 'إظهار أو إخفاء مساطر المليمتر' : 'Toggle Calibrated mm Rulers'}
+              className={`inline-flex items-center gap-1 h-6 px-2 rounded-[2px] border font-mono text-[11px] transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 showRulers
-                  ? 'bg-[#1D2432] text-amber-300 border-amber-500/40'
-                  : 'bg-[#0A0D14] text-slate-400 border-white/[0.08] hover:text-slate-200'
+                  ? 'bg-amber-50 dark:bg-[#1D2432] text-amber-800 dark:text-amber-300 border-amber-500/50 dark:border-amber-500/40 font-semibold'
+                  : 'bg-white dark:bg-[#0A0D14] text-slate-600 dark:text-slate-400 border-slate-300 dark:border-white/[0.08] hover:text-slate-900 dark:hover:text-slate-200'
               }`}
             >
               <Ruler className="w-3 h-3 shrink-0" />
-              <span>{isAr ? 'مساطر CAD' : 'Rulers'}</span>
+              <span>{isAr ? 'المساطر' : 'Rulers'}</span>
             </button>
 
-            {/* Reference Designator Labels toggle */}
-            <button
-              type="button"
-              onClick={handleToggleLabels}
-              aria-pressed={showLabels}
-              className={`type-control px-2.5 py-1 rounded-[2px] border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                showLabels
-                  ? 'bg-[#1D2432] text-amber-300 border-amber-500/40'
-                  : 'bg-[#0A0D14] text-slate-400 border-white/[0.08] hover:text-slate-200'
-              }`}
-            >
-              {isAr ? (showLabels ? 'الرموز: ظاهرة' : 'الرموز') : showLabels ? 'Labels: ON' : 'Labels'}
-            </button>
-
-            <span className="hairline-sep hidden sm:inline-block" aria-hidden="true" />
+            <span className="hairline-sep h-3.5 hidden sm:inline-block" aria-hidden="true" />
 
             {/* 4 Curated Studio Surface Backdrop Switcher */}
             <div
               role="group"
               aria-label={isAr ? 'خلفيات الاستوديو' : 'Studio surface backdrops'}
-              className="inline-flex rounded-[2px] bg-[#080B10] border border-white/[0.08] p-[2px]"
+              className="inline-flex items-center h-6 rounded-[2px] bg-slate-200/80 dark:bg-[#080B10] border border-slate-300 dark:border-white/[0.08] p-[2px]"
             >
               {backdropOptions.map((opt) => {
                 const active = backdrop === opt.id;
@@ -1138,21 +1281,83 @@ export const PcbCanvas: React.FC<PcbCanvasProps> = ({
                     key={opt.id}
                     type="button"
                     onClick={() => setBackdrop(opt.id)}
-                    className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-[1px] font-mono text-[11px] transition-colors whitespace-nowrap cursor-pointer ${
+                    className={`inline-flex items-center gap-1 h-full px-1.5 rounded-[1px] font-mono text-[10.5px] transition-colors whitespace-nowrap cursor-pointer ${
                       active
-                        ? 'bg-[#252B37] text-slate-100 font-medium'
-                        : 'text-slate-400 hover:text-slate-200'
+                        ? 'bg-white dark:bg-[#252B37] text-slate-900 dark:text-slate-100 font-semibold shadow-2xs dark:shadow-none'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
                     }`}
                   >
                     <span
                       aria-hidden="true"
-                      className={`w-2 h-2 rounded-[1px] border border-white/20 shrink-0 ${opt.swatch}`}
+                      className={`w-2 h-2 rounded-[1px] border border-slate-400/50 dark:border-white/20 shrink-0 ${opt.swatch}`}
                     />
-                    <span>{isAr ? opt.labelAr : opt.labelEn}</span>
+                    <span className="hidden sm:inline">{isAr ? opt.labelAr : opt.labelEn}</span>
                   </button>
                 );
               })}
             </div>
+
+            {(onToggleRackDock || onToggleRackVisible) && (
+              <>
+                <span className="hairline-sep h-3.5 hidden sm:inline-block" aria-hidden="true" />
+                {onToggleRackDock && rackVisible && (
+                  <button
+                    type="button"
+                    onClick={onToggleRackDock}
+                    title={
+                      rackDockMode === 'right'
+                        ? isAr
+                          ? 'تثبيت لوحة التحكم بالأسفل'
+                          : 'Dock Control Rack at Bottom'
+                        : isAr
+                          ? 'تثبيت لوحة التحكم على اليمين'
+                          : 'Dock Control Rack on Right'
+                    }
+                    className="hidden xl:inline-flex items-center gap-1 h-6 px-2 rounded-[2px] border border-slate-300 dark:border-white/[0.08] bg-white dark:bg-[#0A0D14] text-slate-600 dark:text-slate-300 hover:border-amber-500/50 hover:text-slate-900 dark:hover:text-slate-100 font-mono text-[10.5px] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    {rackDockMode === 'right' ? (
+                      <PanelBottom className="w-3 h-3 shrink-0" />
+                    ) : (
+                      <PanelRight className="w-3 h-3 shrink-0" />
+                    )}
+                    <span>{rackDockMode === 'right' ? 'Bottom' : 'Side Rail'}</span>
+                  </button>
+                )}
+
+                {onToggleRackVisible && (
+                  <button
+                    type="button"
+                    onClick={onToggleRackVisible}
+                    aria-pressed={!rackVisible}
+                    title={
+                      rackVisible
+                        ? isAr
+                          ? 'إخفاء لوحة التحكم [H]'
+                          : 'Hide Instrument Rack [H]'
+                        : isAr
+                          ? 'إظهار لوحة التحكم [H]'
+                          : 'Show Instrument Rack [H]'
+                    }
+                    className={`inline-flex items-center gap-1 h-6 px-2 rounded-[2px] border font-mono text-[10.5px] transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                      !rackVisible
+                        ? 'bg-amber-50 dark:bg-[#1D2432] text-amber-800 dark:text-amber-300 border-amber-500/50 dark:border-amber-500/40 font-semibold'
+                        : 'bg-white dark:bg-[#0A0D14] text-slate-600 dark:text-slate-300 border-slate-300 dark:border-white/[0.08] hover:border-amber-500/50 hover:text-slate-900 dark:hover:text-slate-100'
+                    }`}
+                  >
+                    {rackVisible ? <EyeOff className="w-3 h-3 shrink-0" /> : <Eye className="w-3 h-3 shrink-0" />}
+                    <span>
+                      {isAr
+                        ? rackVisible
+                          ? 'إخفاء اللوحة [H]'
+                          : 'إظهار اللوحة [H]'
+                        : rackVisible
+                          ? 'Hide Rack [H]'
+                          : 'Show Rack [H]'}
+                    </span>
+                  </button>
+                )}
+              </>
+            )}
           </div>
         </div>
 
@@ -1161,7 +1366,13 @@ export const PcbCanvas: React.FC<PcbCanvasProps> = ({
           dir="ltr"
           className={`relative grid w-full ${
             showRulers ? 'grid-cols-[26px_1fr] grid-rows-[22px_1fr]' : 'grid-cols-1 grid-rows-1'
-          } ${isFullscreen ? 'flex-1 min-h-0' : 'h-[clamp(370px,53vh,620px)]'}`}
+          } ${
+            isFullscreen
+              ? 'flex-1 min-h-0'
+              : expandedHeight
+                ? 'h-[clamp(500px,calc(100vh-132px),920px)]'
+                : 'h-[clamp(460px,68vh,840px)]'
+          }`}
         >
           {/* Corner Origin Plate (mm) */}
           {showRulers && (
@@ -1304,12 +1515,16 @@ export const PcbCanvas: React.FC<PcbCanvasProps> = ({
             onPointerMove={handleStagePointerMove}
             onPointerUp={handleStagePointerUp}
             onPointerCancel={handleStagePointerUp}
+            onDoubleClick={handleStageDoubleClick}
+            onAuxClick={(e) => {
+              if (e.button === 1) e.preventDefault();
+            }}
             onPointerLeave={() => {
               setCursorMm(null);
               setIsPanning(false);
             }}
             className={`relative w-full h-full overflow-hidden select-none touch-none ${
-              zoom > 1.001 ? (isPanning ? 'cursor-grabbing' : 'cursor-grab') : 'cursor-crosshair'
+              isPanning ? 'cursor-grabbing' : 'cursor-crosshair'
             }`}
           >
             <svg
@@ -2002,9 +2217,20 @@ export const PcbCanvas: React.FC<PcbCanvasProps> = ({
                       const next = presets.find((p) => p > state.freqHz + 0.15) ?? presets[0];
                       onChangeFreq(next);
                     }}
-                    onMouseEnter={() => setProbe(probeInfo)}
-                    onMouseLeave={() => setProbe(null)}
+                    onMouseEnter={() => {
+                      setRv1Hovered(true);
+                      setProbe(probeInfo);
+                    }}
+                    onMouseLeave={() => {
+                      setRv1Hovered(false);
+                      setProbe(null);
+                    }}
                   >
+                    {/* Generous transparent hit target */}
+                    <rect x={-2.8} y={-4.5} width={10.8} height={8.8} rx={0.9} fill="transparent" />
+                    {rv1Hovered && (
+                      <rect x={-2.2} y={-4.0} width={9.5} height={7.6} rx={0.7} fill="none" stroke="#F59E0B" strokeWidth={0.42} />
+                    )}
                     {/* Cast shadow */}
                     <rect x={-1.15} y={-2.9} width={8.3} height={6.3} rx={0.4} fill="rgba(0,0,0,0.45)" />
                     {/* Bourns blue housing with 3D bevel */}
@@ -2275,7 +2501,7 @@ export const PcbCanvas: React.FC<PcbCanvasProps> = ({
               <button
                 type="button"
                 onClick={() => handleStepZoom(-0.25)}
-                disabled={zoom <= 1}
+                disabled={zoom <= MIN_ZOOM + 0.001}
                 aria-label="Zoom out"
                 title="Zoom Out"
                 className={`h-7 w-7 inline-flex items-center justify-center transition-colors cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed ${
@@ -2309,7 +2535,7 @@ export const PcbCanvas: React.FC<PcbCanvasProps> = ({
               <button
                 type="button"
                 onClick={() => handleStepZoom(0.25)}
-                disabled={zoom >= 4}
+                disabled={zoom >= MAX_ZOOM - 0.001}
                 aria-label="Zoom in"
                 title="Zoom In"
                 className={`h-7 w-7 inline-flex items-center justify-center transition-colors cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed ${
@@ -2358,22 +2584,22 @@ export const PcbCanvas: React.FC<PcbCanvasProps> = ({
         </div>
 
         {/* Bottom Logic Probe Hover Readout Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-4 px-4 py-2 bg-[#11151E] border-t border-white/[0.08] text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-4 px-4 py-1.5 bg-slate-50 dark:bg-[#11151E] border-t border-slate-200 dark:border-white/[0.08] text-xs">
           <div className="flex items-center gap-3 min-w-0">
             <span className="type-micro text-slate-500 shrink-0">{isAr ? 'المجس' : 'PROBE'}</span>
             <span className="hairline-sep" aria-hidden="true" />
             {probe ? (
-              <span className="text-slate-200 truncate font-mono tabular-nums" dir="ltr">
-                <strong className="text-amber-400 font-semibold">{probe.net}</strong>
-                <span className="mx-2 text-slate-600">·</span>
+              <span className="text-slate-800 dark:text-slate-200 truncate font-mono tabular-nums" dir="ltr">
+                <strong className="text-amber-700 dark:text-amber-400 font-semibold">{probe.net}</strong>
+                <span className="mx-2 text-slate-400 dark:text-slate-600">·</span>
                 <span
                   className={
                     probe.signal === 'HIGH'
-                      ? 'text-red-400 font-semibold'
+                      ? 'text-red-600 dark:text-red-400 font-semibold'
                       : probe.signal === 'LOW'
-                        ? 'text-blue-400 font-semibold'
+                        ? 'text-blue-700 dark:text-blue-400 font-semibold'
                         : probe.signal === 'CLK'
-                          ? 'text-yellow-300 font-semibold'
+                          ? 'text-amber-700 dark:text-yellow-300 font-semibold'
                           : 'text-slate-500'
                   }
                 >
@@ -2385,26 +2611,26 @@ export const PcbCanvas: React.FC<PcbCanvasProps> = ({
                         ? 'ACTIVE CLK'
                         : '0.00V OFF'}
                 </span>
-                <span className="mx-2 text-slate-600">·</span>
-                <span className="text-slate-400">{probe.detail}</span>
+                <span className="mx-2 text-slate-400 dark:text-slate-600">·</span>
+                <span className="text-slate-600 dark:text-slate-400">{probe.detail}</span>
               </span>
             ) : (
-              <span className="text-slate-400 truncate">
+              <span className="text-slate-600 dark:text-slate-400 truncate">
                 {isAr ? (
                   <>
-                    مرّر المؤشر للفحص · عجلة الفأرة للتكبير (<span className="tech-ltr">1x–4x</span>) · اضغط{' '}
-                    <span className="tech-ltr text-slate-300">SW1–SW3 / RV1</span> مباشرة على اللوحة
+                    مرّر المؤشر للفحص · عجلة الفأرة للتكبير (<span className="tech-ltr">0.85x–5x</span>) · اسحب للتحريك · اضغط مرتين للتقريب ·{' '}
+                    <span className="tech-ltr text-slate-800 dark:text-slate-300">SW1–SW3 / RV1</span>
                   </>
                 ) : (
-                  'Hover any trace or part to probe · Scroll wheel to zoom (1x–4x) · Drag to pan · Click SW1–SW3, BTN_CLK, BTN_RST, or RV1'
+                  'Hover trace/part to probe · Wheel zoom (0.85x–5x) · Drag to pan · Double-click quadrant · Click SW1–SW3, BTN_CLK, BTN_RST, RV1'
                 )}
               </span>
             )}
           </div>
-          <div className="flex items-center gap-3 shrink-0 text-[11px] font-mono text-slate-400" dir="ltr">
+          <div className="flex items-center gap-3 shrink-0 text-[11px] font-mono text-slate-600 dark:text-slate-400" dir="ltr">
             <span className="text-slate-500 uppercase tracking-wider">Event</span>
             <span className="hairline-sep" aria-hidden="true" />
-            <span className="text-slate-200 truncate max-w-[340px]">{state.lastEvent}</span>
+            <span className="text-slate-800 dark:text-slate-200 truncate max-w-[340px]">{state.lastEvent}</span>
           </div>
         </div>
       </div>

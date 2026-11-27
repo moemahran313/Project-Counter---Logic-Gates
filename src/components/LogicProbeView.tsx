@@ -11,11 +11,11 @@ interface LogicProbeViewProps {
 function fmtSig(s: SignalState): { label: string; cls: string } {
   switch (s) {
     case 'HIGH':
-      return { label: '5.00V HIGH', cls: 'text-red-400' };
+      return { label: '5.00V HIGH', cls: 'text-red-600 dark:text-red-400' };
     case 'LOW':
-      return { label: '0.00V LOW', cls: 'text-blue-400' };
+      return { label: '0.00V LOW', cls: 'text-blue-700 dark:text-blue-400' };
     case 'CLK':
-      return { label: 'PULSE', cls: 'text-yellow-300' };
+      return { label: 'PULSE', cls: 'text-amber-700 dark:text-yellow-300' };
     default:
       return { label: '0.00V OFF', cls: 'text-slate-500' };
   }
@@ -146,19 +146,19 @@ export const LogicProbeView: React.FC<LogicProbeViewProps> = ({ state, signals, 
       className={`max-w-[1360px] mx-auto px-6 py-8 flex flex-col gap-8 ${isAr ? 'font-arabic' : ''}`}
     >
       {/* Swiss Industrial Page Header */}
-      <div className="flex flex-wrap items-end justify-between gap-4 pb-6 border-b border-slate-800/90">
+      <div className="flex flex-wrap items-end justify-between gap-4 pb-6 border-b border-slate-200 dark:border-slate-800/90">
         <div className="flex flex-col gap-1.5">
-          <span className={`type-micro text-amber-400 ${isAr ? 'font-arabic' : ''}`}>
+          <span className={`type-micro text-amber-700 dark:text-amber-400 ${isAr ? 'font-arabic' : ''}`}>
             {isAr ? 'فحص الإشارات المباشرة · 74HC CMOS' : 'Real-Time Telemetry · 74HC CMOS'}
           </span>
-          <h1 className="type-page-title text-slate-100">
+          <h1 className="type-page-title text-slate-900 dark:text-slate-100">
             {isAr ? 'فاحص المنطق الحي ومعمارية التوقيت' : 'Live IC Logic Probe & Timing Architecture'}
           </h1>
-          <p className="type-body text-slate-400 max-w-2xl">
+          <p className="type-body text-slate-600 dark:text-slate-400 max-w-2xl">
             {isAr ? (
               <>
                 قراءة فورية لمستويات الجهد على جميع أطراف الشرائح المنفصلة مع توثيق آلية قفل الحدود{' '}
-                <span className="tech-ltr text-slate-200">000–100</span> الخالية من سباق الإشارات.
+                <span className="tech-ltr text-slate-900 dark:text-slate-200">000–100</span> الخالية من سباق الإشارات.
               </>
             ) : (
               'Real-time pin logic levels across all discrete 74HC ICs with silicon-verified 0–100 boundary interlock diagnostics.'
@@ -167,9 +167,9 @@ export const LogicProbeView: React.FC<LogicProbeViewProps> = ({ state, signals, 
         </div>
 
         {/* Hairline Key-Value Telemetry Strip */}
-        <div className="flex flex-wrap items-center gap-3 text-xs font-mono tabular-nums text-slate-300" dir="ltr">
+        <div className="flex flex-wrap items-center gap-3 text-xs font-mono tabular-nums text-slate-700 dark:text-slate-300" dir="ltr">
           <span>
-            COUNT <strong className="text-amber-400 text-base ms-1">{state.powerOn ? String(countNum).padStart(3, '0') : 'OFF'}</strong>
+            COUNT <strong className="text-amber-700 dark:text-amber-400 text-base ms-1">{state.powerOn ? String(countNum).padStart(3, '0') : 'OFF'}</strong>
           </span>
           <span className="hairline-sep" aria-hidden="true" />
           <span>MODE {state.modeAuto ? 'AUTO' : 'MANUAL'}</span>
@@ -181,24 +181,24 @@ export const LogicProbeView: React.FC<LogicProbeViewProps> = ({ state, signals, 
       {/* Live IC State Grid (Hairline Matrix, Zero Pill Bloat) */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
         {icCards.map((ic) => (
-          <div key={ic.ref} className="bg-[#111620] border border-slate-800/90 rounded-md p-5 flex flex-col gap-3">
-            <div className="flex items-baseline justify-between gap-2 pb-2.5 border-b border-slate-800/80" dir="ltr">
+          <div key={ic.ref} className="bg-white dark:bg-[#111620] border border-slate-200 dark:border-slate-800/90 rounded-md p-5 flex flex-col gap-3 shadow-2xs dark:shadow-none">
+            <div className="flex items-baseline justify-between gap-2 pb-2.5 border-b border-slate-200 dark:border-slate-800/80" dir="ltr">
               <div className="flex items-center gap-2 font-mono text-sm">
-                <span className="font-semibold text-amber-400">{ic.ref}</span>
+                <span className="font-semibold text-amber-700 dark:text-amber-400">{ic.ref}</span>
                 <span className="hairline-sep" aria-hidden="true" />
-                <span className="font-semibold text-slate-100">{ic.part}</span>
+                <span className="font-semibold text-slate-900 dark:text-slate-100">{ic.part}</span>
               </div>
             </div>
-            <p className={`text-xs text-slate-400 ${isAr ? 'leading-[1.8]' : 'leading-relaxed'}`}>
+            <p className={`text-xs text-slate-600 dark:text-slate-400 ${isAr ? 'leading-[1.8]' : 'leading-relaxed'}`}>
               {isAr ? ic.roleAr : ic.roleEn}
             </p>
-            <div className="flex flex-col divide-y divide-slate-800/60 border-t border-slate-800/60 pt-1" dir="ltr">
+            <div className="flex flex-col divide-y divide-slate-200/80 dark:divide-slate-800/60 border-t border-slate-200/80 dark:border-slate-800/60 pt-1" dir="ltr">
               {ic.pins.map((row) => {
                 const f = fmtSig(row.sig);
                 return (
                   <div key={row.p} className="py-1.5 flex items-center justify-between gap-2 text-xs font-mono tabular-nums">
-                    <span className="text-slate-400 shrink-0">{row.p}</span>
-                    <span className="text-slate-200 truncate">{row.net}</span>
+                    <span className="text-slate-500 dark:text-slate-400 shrink-0">{row.p}</span>
+                    <span className="text-slate-800 dark:text-slate-200 truncate">{row.net}</span>
                     <span className={`font-semibold shrink-0 ${f.cls}`}>{f.label}</span>
                   </div>
                 );
@@ -209,70 +209,70 @@ export const LogicProbeView: React.FC<LogicProbeViewProps> = ({ state, signals, 
       </div>
 
       {/* Hardware Reliability Breakdown (Hairline Top Dividers) */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 pt-4 border-t border-slate-800/90">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 pt-4 border-t border-slate-200 dark:border-slate-800/90">
         <div className="flex flex-col gap-2">
-          <span className="type-micro text-amber-400">01</span>
-          <h2 className="type-section text-slate-100">
+          <span className="type-micro text-amber-700 dark:text-amber-400">01</span>
+          <h2 className="type-section text-slate-900 dark:text-slate-100">
             {isAr ? 'توجيه الاتجاه الخالي من النبضات الخاطئة' : 'Glitch-Free Direction & Switch Protection'}
           </h2>
-          <p className="type-body text-slate-400">
+          <p className="type-body text-slate-600 dark:text-slate-400">
             {isAr ? (
               <>
-                تتطلب شرائح <span className="tech-ltr text-slate-200">74HC192N</span> بقاء مدخل الساعة غير النشط مرتفعاً؛ لذلك تُبقي البوابات{' '}
-                <span className="tech-ltr text-slate-200">U7A/B + U8B/C</span> خطي{' '}
-                <span className="tech-ltr text-slate-200">CPU_IN</span> و<span className="tech-ltr text-slate-200">CPD_IN</span> في حالة{' '}
-                <span className="tech-ltr">HIGH</span> عند الخمول، بينما تمنع <span className="tech-ltr text-slate-200">R34/R35 (10 kΩ)</span> تعويم المفاتيح.
+                تتطلب شرائح <span className="tech-ltr text-slate-900 dark:text-slate-200">74HC192N</span> بقاء مدخل الساعة غير النشط مرتفعاً؛ لذلك تُبقي البوابات{' '}
+                <span className="tech-ltr text-slate-900 dark:text-slate-200">U7A/B + U8B/C</span> خطي{' '}
+                <span className="tech-ltr text-slate-900 dark:text-slate-200">CPU_IN</span> و<span className="tech-ltr text-slate-900 dark:text-slate-200">CPD_IN</span> في حالة{' '}
+                <span className="tech-ltr">HIGH</span> عند الخمول، بينما تمنع <span className="tech-ltr text-slate-900 dark:text-slate-200">R34/R35 (10 kΩ)</span> تعويم المفاتيح.
               </>
             ) : (
               <>
-                Because <span className="tech-ltr text-slate-200">74HC192N</span> requires the inactive clock pin to stay HIGH,{' '}
-                <span className="tech-ltr text-slate-200">U7A/B + U8B/C</span> drive <span className="tech-ltr text-slate-200">CPU_IN</span> and{' '}
-                <span className="tech-ltr text-slate-200">CPD_IN</span> idle-HIGH so flipping <span className="tech-ltr text-slate-200">SW3</span> never injects spurious counts.
+                Because <span className="tech-ltr text-slate-900 dark:text-slate-200">74HC192N</span> requires the inactive clock pin to stay HIGH,{' '}
+                <span className="tech-ltr text-slate-900 dark:text-slate-200">U7A/B + U8B/C</span> drive <span className="tech-ltr text-slate-900 dark:text-slate-200">CPU_IN</span> and{' '}
+                <span className="tech-ltr text-slate-900 dark:text-slate-200">CPD_IN</span> idle-HIGH so flipping <span className="tech-ltr text-slate-900 dark:text-slate-200">SW3</span> never injects spurious counts.
               </>
             )}
           </p>
         </div>
 
         <div className="flex flex-col gap-2">
-          <span className="type-micro text-amber-400">02</span>
-          <h2 className="type-section text-slate-100">
+          <span className="type-micro text-amber-700 dark:text-amber-400">02</span>
+          <h2 className="type-section text-slate-900 dark:text-slate-100">
             {isAr ? 'قفل الأمان بين 101 و999 (صفر سباق إشارات)' : 'Audited 101 vs 999 Interlock (Zero Race)'}
           </h2>
-          <p className="type-body text-slate-400">
+          <p className="type-body text-slate-600 dark:text-slate-400">
             {isAr ? (
               <>
-                عند لحظة الاستلاف <span className="tech-ltr text-slate-200">999</span> تكون <span className="tech-ltr text-slate-200">H_Q0=1</span> و
-                <span className="tech-ltr text-slate-200">U_Q0=1</span> معاً. تعكس <span className="tech-ltr text-slate-200">U8D (/H_Q3)</span> الإشارة لتقفل{' '}
-                <span className="tech-ltr text-slate-200">OVER_100 = H_Q0·/H_Q3·U_Q0</span> تماماً أثناء <span className="tech-ltr">999</span> وتضمن تحميل{' '}
-                <span className="tech-ltr text-slate-200">100</span> بنبضة <span className="tech-ltr">1 µs</span>.
+                عند لحظة الاستلاف <span className="tech-ltr text-slate-900 dark:text-slate-200">999</span> تكون <span className="tech-ltr text-slate-900 dark:text-slate-200">H_Q0=1</span> و
+                <span className="tech-ltr text-slate-900 dark:text-slate-200">U_Q0=1</span> معاً. تعكس <span className="tech-ltr text-slate-900 dark:text-slate-200">U8D (/H_Q3)</span> الإشارة لتقفل{' '}
+                <span className="tech-ltr text-slate-900 dark:text-slate-200">OVER_100 = H_Q0·/H_Q3·U_Q0</span> تماماً أثناء <span className="tech-ltr">999</span> وتضمن تحميل{' '}
+                <span className="tech-ltr text-slate-900 dark:text-slate-200">100</span> بنبضة <span className="tech-ltr">1 µs</span>.
               </>
             ) : (
               <>
-                At <span className="tech-ltr text-slate-200">999</span> underflow, both <span className="tech-ltr text-slate-200">H_Q0</span> and{' '}
-                <span className="tech-ltr text-slate-200">U_Q0</span> are HIGH. <span className="tech-ltr text-slate-200">U8D (/H_Q3)</span> interlocks{' '}
-                <span className="tech-ltr text-slate-200">OVER_100 = H_Q0·/H_Q3·U_Q0</span> strictly OFF during 999, guaranteeing clean 1 µs{' '}
-                <span className="tech-ltr text-slate-200">/PL_ALL</span> loads to <span className="tech-ltr text-slate-200">100</span>.
+                At <span className="tech-ltr text-slate-900 dark:text-slate-200">999</span> underflow, both <span className="tech-ltr text-slate-900 dark:text-slate-200">H_Q0</span> and{' '}
+                <span className="tech-ltr text-slate-900 dark:text-slate-200">U_Q0</span> are HIGH. <span className="tech-ltr text-slate-900 dark:text-slate-200">U8D (/H_Q3)</span> interlocks{' '}
+                <span className="tech-ltr text-slate-900 dark:text-slate-200">OVER_100 = H_Q0·/H_Q3·U_Q0</span> strictly OFF during 999, guaranteeing clean 1 µs{' '}
+                <span className="tech-ltr text-slate-900 dark:text-slate-200">/PL_ALL</span> loads to <span className="tech-ltr text-slate-900 dark:text-slate-200">100</span>.
               </>
             )}
           </p>
         </div>
 
         <div className="flex flex-col gap-2">
-          <span className="type-micro text-amber-400">03</span>
-          <h2 className="type-section text-slate-100">
+          <span className="type-micro text-amber-700 dark:text-amber-400">03</span>
+          <h2 className="type-section text-slate-900 dark:text-slate-100">
             {isAr ? 'حماية خط 5 فولت وإزالة الارتداد وتصفير التشغيل' : 'Protected 5V Rail, Debounce & POR'}
           </h2>
-          <p className="type-body text-slate-400">
+          <p className="type-body text-slate-600 dark:text-slate-400">
             {isAr ? (
               <>
-                يحمي الفيوز <span className="tech-ltr text-slate-200">F1 (500 mA PPTC)</span> ودايود شوتكي{' '}
-                <span className="tech-ltr text-slate-200">D3 (1N5819)</span> الشرائح الـ 12 من عكس القطبية دون هبوط جهد، بينما تصفّر{' '}
-                <span className="tech-ltr text-slate-200">R5/C6 → U2B</span> العدّاد تلقائياً إلى <span className="tech-ltr">000</span> عند التشغيل.
+                يحمي الفيوز <span className="tech-ltr text-slate-900 dark:text-slate-200">F1 (500 mA PPTC)</span> ودايود شوتكي{' '}
+                <span className="tech-ltr text-slate-900 dark:text-slate-200">D3 (1N5819)</span> الشرائح الـ 12 من عكس القطبية دون هبوط جهد، بينما تصفّر{' '}
+                <span className="tech-ltr text-slate-900 dark:text-slate-200">R5/C6 → U2B</span> العدّاد تلقائياً إلى <span className="tech-ltr">000</span> عند التشغيل.
               </>
             ) : (
               <>
-                <span className="tech-ltr text-slate-200">F1 (500 mA PPTC)</span> and <span className="tech-ltr text-slate-200">D3 (1N5819)</span> protect all 12 CMOS ICs from reverse polarity with zero voltage drop, while{' '}
-                <span className="tech-ltr text-slate-200">R5/C6 → U2B</span> triggers a ~1.2 ms Power-On Reset to <span className="tech-ltr text-slate-200">000</span>.
+                <span className="tech-ltr text-slate-900 dark:text-slate-200">F1 (500 mA PPTC)</span> and <span className="tech-ltr text-slate-900 dark:text-slate-200">D3 (1N5819)</span> protect all 12 CMOS ICs from reverse polarity with zero voltage drop, while{' '}
+                <span className="tech-ltr text-slate-900 dark:text-slate-200">R5/C6 → U2B</span> triggers a ~1.2 ms Power-On Reset to <span className="tech-ltr text-slate-900 dark:text-slate-200">000</span>.
               </>
             )}
           </p>

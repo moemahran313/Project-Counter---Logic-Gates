@@ -5,7 +5,7 @@ import { RectAreaLightUniformsLib } from 'three/examples/jsm/lights/RectAreaLigh
 import { AcademyLogoMark } from './AcademyLogo';
 
 interface IntroSequence3DProps {
-  logoDataUrl: string | null;
+  logoDataUrl?: string | null;
   academyNameEn?: string;
   academyNameAr?: string;
   onComplete: () => void;
@@ -449,7 +449,7 @@ function drawCalligraphicModernAcademy(ctx: CanvasRenderingContext2D, canvasWidt
 }
 
 /**
- * Build the complete Modern Academy Architectural 3D Logo (exact reconstruction from user reference):
+ * Build the complete Modern Academy Architectural 3D Logo:
  * - Classical triangular pediment + recessed white tympanum + blue tympanum corners + architrave
  * - Central radial skyline seal ("MODERN ACADEMY • MAADI" + hand holding stylus)
  * - 4 fluted classical columns with rounded capitals, necking rings & bases
@@ -459,7 +459,6 @@ function drawCalligraphicModernAcademy(ctx: CanvasRenderingContext2D, canvasWidt
 function buildModernAcademyArchitecturalLogo(): THREE.Group {
   const logoGroup = new THREE.Group();
 
-  // Calibrated PBR finishes tuned so the royal blue shines brightly against dark obsidian studio lighting
   const blueMaterial = new THREE.MeshPhysicalMaterial({
     color: 0x0a5bb5,
     emissive: 0x031838,
@@ -1047,7 +1046,9 @@ function buildPcbSilhouette180x125(): {
 }
 
 export const IntroSequence3D: React.FC<IntroSequence3DProps> = ({
-  logoDataUrl,
+  logoDataUrl = null,
+  academyNameEn,
+  academyNameAr,
   onComplete,
 }) => {
   const [prefersReducedMotion] = useState<boolean>(() => {
@@ -1268,7 +1269,7 @@ export const IntroSequence3D: React.FC<IntroSequence3DProps> = ({
       const { lineGroup, traceLines, viaMat } = buildFloorCircuitTraces();
       scene.add(lineGroup);
 
-      // User's Modern Academy Architectural 3D Logo (scaled to fit hero frame with classical depth)
+      // User's Modern Academy Architectural 3D Logo
       const logoGroup = buildModernAcademyArchitecturalLogo();
       logoGroup.scale.setScalar(0.255);
       logoGroup.position.set(0, 0.72, 0);
@@ -1491,7 +1492,7 @@ export const IntroSequence3D: React.FC<IntroSequence3DProps> = ({
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Modern Academy 0-100 BCD Up/Down Counter 3D Launch Sequence"
+      aria-label="Modern Academy 0/100 BCD Counter 3D Launch Sequence"
       className={`fixed inset-0 z-50 overflow-hidden bg-[#06090F] text-slate-100 select-none transition-all duration-500 ease-out ${
         isDissolving ? 'opacity-0 scale-[1.03] pointer-events-none' : 'opacity-100 scale-100'
       }`}
@@ -1502,7 +1503,7 @@ export const IntroSequence3D: React.FC<IntroSequence3DProps> = ({
       ) : (
         <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#06090F]">
           <div className="mb-6">
-            <AcademyLogoMark logoDataUrl={logoDataUrl} size="lg" alt="Modern Academy Emblem" />
+            <AcademyLogoMark logoDataUrl={logoDataUrl} size="lg" alt={academyNameEn || 'Modern Academy Emblem'} />
           </div>
         </div>
       )}
@@ -1541,7 +1542,7 @@ export const IntroSequence3D: React.FC<IntroSequence3DProps> = ({
                 : 'opacity-0 translate-y-3 tracking-[0.28em]'
             }`}
           >
-            MODERN ACADEMY FOR ENGINEERING &amp; TECHNOLOGY · ELECTRICAL ENGINEERING DEPARTMENT
+            {(academyNameEn || 'MODERN ACADEMY FOR ENGINEERING & TECHNOLOGY').toUpperCase()} · ELECTRICAL ENGINEERING DEPARTMENT
           </p>
 
           <p
@@ -1550,7 +1551,7 @@ export const IntroSequence3D: React.FC<IntroSequence3DProps> = ({
               showTypography ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-3'
             }`}
           >
-            الأكاديمية الحديثة للهندسة والتكنولوجيا — قسم الهندسة الكهربائية
+            {academyNameAr || 'الأكاديمية الحديثة للهندسة والتكنولوجيا'} — قسم الهندسة الكهربائية
           </p>
 
           <div
@@ -1568,7 +1569,7 @@ export const IntroSequence3D: React.FC<IntroSequence3DProps> = ({
                 : 'opacity-0 translate-y-4 tracking-[0.04em]'
             }`}
           >
-            0–100 BCD UP/DOWN COUNTER
+            0/100 BCD COUNTER
           </h1>
 
           <p

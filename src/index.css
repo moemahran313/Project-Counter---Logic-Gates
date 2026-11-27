@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *, [data-theme="dark"], [data-theme="dark"] *));
 
 @theme {
   --font-display: "Space Grotesk", "IBM Plex Sans Arabic", -apple-system, BlinkMacSystemFont, sans-serif;
@@ -7,11 +8,51 @@
   --font-arabic: "IBM Plex Sans Arabic", "Inter", sans-serif;
 }
 
+/* ==================== DUAL-THEME SEMANTIC DESIGN TOKENS ==================== */
+:root {
+  --bg-canvas: #F6F7F9;
+  --bg-surface: #FFFFFF;
+  --bg-surface-muted: #EEF1F6;
+  --bg-recessed: #E8ECF2;
+  --border-hairline: #E2E6EE;
+  --border-strong: #CBD5E1;
+  --text-primary: #0F172A;
+  --text-secondary: #334155;
+  --text-muted: #475569;
+  --accent-amber: #B45309;
+  --accent-amber-bright: #D97706;
+  --grid-line: rgba(15, 23, 42, 0.045);
+  --hairline-sep: rgba(100, 116, 139, 0.35);
+  --slider-track: #CBD5E1;
+  --slider-thumb: #D97706;
+  --slider-thumb-border: #FFFFFF;
+}
+
+[data-theme="dark"] {
+  --bg-canvas: #0B0E14;
+  --bg-surface: #111620;
+  --bg-surface-muted: #0E131D;
+  --bg-recessed: #080B10;
+  --border-hairline: rgba(255, 255, 255, 0.09);
+  --border-strong: #1E293B;
+  --text-primary: #F1F5F9;
+  --text-secondary: #CBD5E1;
+  --text-muted: #94A3B8;
+  --accent-amber: #F59E0B;
+  --accent-amber-bright: #FBBF24;
+  --grid-line: rgba(148, 163, 184, 0.04);
+  --hairline-sep: rgba(148, 163, 184, 0.28);
+  --slider-track: #1E293B;
+  --slider-thumb: #F59E0B;
+  --slider-thumb-border: #0B0E14;
+}
+
 @layer base {
-  html {
+  html,
+  body {
     font-family: var(--font-sans);
-    background-color: #0B0E14;
-    color: #F1F5F9;
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
@@ -142,15 +183,15 @@
   display: inline-block;
   width: 1px;
   height: 0.85em;
-  background-color: rgba(148, 163, 184, 0.28);
+  background-color: var(--hairline-sep);
   vertical-align: -0.1em;
 }
 
 .workbench-grid {
-  background-color: #0B0E14;
+  background-color: var(--bg-canvas);
   background-image:
-    linear-gradient(to right, rgba(148, 163, 184, 0.04) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(148, 163, 184, 0.04) 1px, transparent 1px);
+    linear-gradient(to right, var(--grid-line) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--grid-line) 1px, transparent 1px);
   background-size: 32px 32px;
 }
 
@@ -159,7 +200,7 @@ input[type="range"].bench-slider {
   appearance: none;
   height: 4px;
   border-radius: 2px;
-  background: #1E293B;
+  background: var(--slider-track);
   outline: none;
 }
 
@@ -169,8 +210,8 @@ input[type="range"].bench-slider::-webkit-slider-thumb {
   width: 14px;
   height: 14px;
   border-radius: 2px;
-  background: #F59E0B;
-  border: 2px solid #0B0E14;
+  background: var(--slider-thumb);
+  border: 2px solid var(--slider-thumb-border);
   cursor: pointer;
   transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1);
 }
@@ -183,8 +224,8 @@ input[type="range"].bench-slider::-moz-range-thumb {
   width: 14px;
   height: 14px;
   border-radius: 2px;
-  background: #F59E0B;
-  border: 2px solid #0B0E14;
+  background: var(--slider-thumb);
+  border: 2px solid var(--slider-thumb-border);
   cursor: pointer;
 }
 
@@ -318,6 +359,23 @@ input[type="range"].bench-slider::-moz-range-thumb {
   .print-bit-zero {
     color: #94a3b8 !important;
   }
+
+  .print-diagram {
+    background: #ffffff !important;
+    border-color: #cbd5e1 !important;
+    color: #0f172a !important;
+  }
+
+  .print-diagram text {
+    fill: #0f172a !important;
+  }
+
+  .print-diagram .diagram-muted {
+    fill: #475569 !important;
+    color: #475569 !important;
+  }
+
+  .print-diagram .diagram-line {
+    stroke: #334155 !important;
+  }
 }
-
-

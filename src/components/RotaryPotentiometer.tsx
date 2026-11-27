@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import type { ThemeMode } from '../utils/theme';
 
 interface RotaryPotentiometerProps {
   value: number;
@@ -8,6 +9,8 @@ interface RotaryPotentiometerProps {
   disabled?: boolean;
   onChange: (next: number) => void;
   sublabel?: string;
+  theme?: ThemeMode;
+  compact?: boolean;
 }
 
 const START_ANGLE = -135;
@@ -37,7 +40,10 @@ export const RotaryPotentiometer: React.FC<RotaryPotentiometerProps> = ({
   disabled = false,
   onChange,
   sublabel,
+  theme = 'dark',
+  compact = false,
 }) => {
+  const isLight = theme === 'light';
   const knobRef = useRef<HTMLDivElement | null>(null);
   const dragStateRef = useRef<{ startY: number; startX: number; startVal: number } | null>(null);
   const [dragging, setDragging] = useState(false);
@@ -164,7 +170,9 @@ export const RotaryPotentiometer: React.FC<RotaryPotentiometerProps> = ({
         }}
         onKeyDown={handleKeyDown}
         title="Drag vertically or scroll to adjust NE555 frequency (0.5–10.0 Hz). Double-click to reset to 1.50 Hz."
-        className={`relative w-[84px] h-[74px] flex items-center justify-center rounded-sm outline-none focus-visible:ring-1 focus-visible:ring-amber-400/80 ${
+        className={`relative ${
+          compact ? 'w-[66px] h-[58px]' : 'w-[84px] h-[74px]'
+        } flex items-center justify-center rounded-sm outline-none focus-visible:ring-1 focus-visible:ring-amber-400/80 ${
           disabled ? 'opacity-45 cursor-not-allowed' : dragging ? 'cursor-grabbing' : 'cursor-ns-resize'
         }`}
       >
@@ -172,24 +180,24 @@ export const RotaryPotentiometer: React.FC<RotaryPotentiometerProps> = ({
           <defs>
             {/* Machined recessed bezel well */}
             <radialGradient id="dialWellGrad" cx="50%" cy="55%" r="55%">
-              <stop offset="0%" stopColor="#05070B" />
-              <stop offset="82%" stopColor="#0C1017" />
-              <stop offset="100%" stopColor="#1B2230" />
+              <stop offset="0%" stopColor={isLight ? '#CBD5E1' : '#05070B'} />
+              <stop offset="82%" stopColor={isLight ? '#DCE2EC' : '#0C1017'} />
+              <stop offset="100%" stopColor={isLight ? '#94A3B8' : '#1B2230'} />
             </radialGradient>
 
             {/* Anodized brushed aluminum/graphite conical knob cap */}
             <linearGradient id="dialCapGrad" x1="18%" y1="12%" x2="84%" y2="88%">
-              <stop offset="0%" stopColor="#464E5D" />
-              <stop offset="38%" stopColor="#2A303B" />
-              <stop offset="76%" stopColor="#1C2029" />
-              <stop offset="100%" stopColor="#12161E" />
+              <stop offset="0%" stopColor={isLight ? '#FFFFFF' : '#464E5D'} />
+              <stop offset="38%" stopColor={isLight ? '#E6EBF2' : '#2A303B'} />
+              <stop offset="76%" stopColor={isLight ? '#CBD5E1' : '#1C2029'} />
+              <stop offset="100%" stopColor={isLight ? '#94A3B8' : '#12161E'} />
             </linearGradient>
 
             {/* Subtle top lathe chamfer sheen */}
             <radialGradient id="dialTopSheen" cx="34%" cy="28%" r="65%">
-              <stop offset="0%" stopColor="rgba(255,255,255,0.22)" />
-              <stop offset="48%" stopColor="rgba(255,255,255,0.03)" />
-              <stop offset="100%" stopColor="rgba(0,0,0,0.25)" />
+              <stop offset="0%" stopColor={isLight ? 'rgba(255,255,255,0.65)' : 'rgba(255,255,255,0.22)'} />
+              <stop offset="48%" stopColor={isLight ? 'rgba(255,255,255,0.12)' : 'rgba(255,255,255,0.03)'} />
+              <stop offset="100%" stopColor={isLight ? 'rgba(15,23,42,0.12)' : 'rgba(0,0,0,0.25)'} />
             </radialGradient>
           </defs>
 
@@ -201,7 +209,19 @@ export const RotaryPotentiometer: React.FC<RotaryPotentiometerProps> = ({
               y1={t.p1.y}
               x2={t.p2.x}
               y2={t.p2.y}
-              stroke={t.lit ? '#F59E0B' : t.isMajor ? '#64748B' : '#334155'}
+              stroke={
+                t.lit
+                  ? isLight
+                    ? '#D97706'
+                    : '#F59E0B'
+                  : t.isMajor
+                    ? isLight
+                      ? '#475569'
+                      : '#64748B'
+                    : isLight
+                      ? '#94A3B8'
+                      : '#334155'
+              }
               strokeWidth={t.isMajor ? 1.15 : 0.75}
               strokeLinecap="butt"
             />
@@ -211,7 +231,7 @@ export const RotaryPotentiometer: React.FC<RotaryPotentiometerProps> = ({
           <path
             d={describeArc(cx, cy, trackR, START_ANGLE, END_ANGLE)}
             fill="none"
-            stroke="rgba(148, 163, 184, 0.16)"
+            stroke={isLight ? 'rgba(71, 85, 105, 0.25)' : 'rgba(148, 163, 184, 0.16)'}
             strokeWidth={1.6}
             strokeLinecap="butt"
           />
@@ -221,7 +241,7 @@ export const RotaryPotentiometer: React.FC<RotaryPotentiometerProps> = ({
             <path
               d={describeArc(cx, cy, trackR, START_ANGLE, angle)}
               fill="none"
-              stroke="#EA580C"
+              stroke={isLight ? '#C2410C' : '#EA580C'}
               strokeWidth={1.8}
               strokeLinecap="butt"
             />
@@ -232,7 +252,7 @@ export const RotaryPotentiometer: React.FC<RotaryPotentiometerProps> = ({
             x={13}
             y={71}
             textAnchor="middle"
-            fill="#64748B"
+            fill={isLight ? '#475569' : '#64748B'}
             fontSize={6.8}
             fontFamily="IBM Plex Mono, monospace"
           >
@@ -242,7 +262,7 @@ export const RotaryPotentiometer: React.FC<RotaryPotentiometerProps> = ({
             x={71}
             y={71}
             textAnchor="middle"
-            fill="#64748B"
+            fill={isLight ? '#475569' : '#64748B'}
             fontSize={6.8}
             fontFamily="IBM Plex Mono, monospace"
           >
@@ -250,15 +270,34 @@ export const RotaryPotentiometer: React.FC<RotaryPotentiometerProps> = ({
           </text>
 
           {/* Recessed machined housing well */}
-          <circle cx={cx} cy={cy} r={knobR + 2.6} fill="url(#dialWellGrad)" stroke="rgba(255,255,255,0.08)" strokeWidth={0.7} />
+          <circle
+            cx={cx}
+            cy={cy}
+            r={knobR + 2.6}
+            fill="url(#dialWellGrad)"
+            stroke={isLight ? 'rgba(15,23,42,0.18)' : 'rgba(255,255,255,0.08)'}
+            strokeWidth={0.7}
+          />
 
           {/* Subtle downward contact shadow */}
-          <circle cx={cx} cy={cy + 2.2} r={knobR + 0.4} fill="rgba(0,0,0,0.65)" />
+          <circle
+            cx={cx}
+            cy={cy + 2.2}
+            r={knobR + 0.4}
+            fill={isLight ? 'rgba(15,23,42,0.22)' : 'rgba(0,0,0,0.65)'}
+          />
 
           {/* Rotatable Knurled Potentiometer Body */}
           <g transform={`rotate(${angle} ${cx} ${cy})`}>
             {/* Outer knurled aluminum skirt */}
-            <circle cx={cx} cy={cy} r={knobR} fill="#181C24" stroke="#475569" strokeWidth={0.6} />
+            <circle
+              cx={cx}
+              cy={cy}
+              r={knobR}
+              fill={isLight ? '#E2E8F0' : '#181C24'}
+              stroke={isLight ? '#64748B' : '#475569'}
+              strokeWidth={0.6}
+            />
             {knurlTicks.map((k) => (
               <line
                 key={k.idx}
@@ -266,7 +305,15 @@ export const RotaryPotentiometer: React.FC<RotaryPotentiometerProps> = ({
                 y1={k.p1.y}
                 x2={k.p2.x}
                 y2={k.p2.y}
-                stroke={k.idx % 2 === 0 ? 'rgba(255,255,255,0.22)' : 'rgba(0,0,0,0.55)'}
+                stroke={
+                  isLight
+                    ? k.idx % 2 === 0
+                      ? 'rgba(255,255,255,0.8)'
+                      : 'rgba(15,23,42,0.22)'
+                    : k.idx % 2 === 0
+                      ? 'rgba(255,255,255,0.22)'
+                      : 'rgba(0,0,0,0.55)'
+                }
                 strokeWidth={0.8}
               />
             ))}
@@ -277,13 +324,20 @@ export const RotaryPotentiometer: React.FC<RotaryPotentiometerProps> = ({
               cy={cy}
               r={knobR - 2.6}
               fill="url(#dialCapGrad)"
-              stroke="rgba(255,255,255,0.14)"
+              stroke={isLight ? 'rgba(15,23,42,0.16)' : 'rgba(255,255,255,0.14)'}
               strokeWidth={0.65}
             />
             <circle cx={cx} cy={cy} r={knobR - 2.6} fill="url(#dialTopSheen)" />
 
             {/* Subtle concentric machined lathe groove */}
-            <circle cx={cx} cy={cy} r={knobR - 6.5} fill="none" stroke="rgba(255,255,255,0.05)" strokeWidth={0.5} />
+            <circle
+              cx={cx}
+              cy={cy}
+              r={knobR - 6.5}
+              fill="none"
+              stroke={isLight ? 'rgba(15,23,42,0.08)' : 'rgba(255,255,255,0.05)'}
+              strokeWidth={0.5}
+            />
 
             {/* Crisp Braun orange/gold milled position notch */}
             <rect
@@ -292,14 +346,14 @@ export const RotaryPotentiometer: React.FC<RotaryPotentiometerProps> = ({
               width={2.5}
               height={8.6}
               rx={0.5}
-              fill="#F59E0B"
+              fill={isLight ? '#D97706' : '#F59E0B'}
             />
             <line
               x1={cx}
               y1={cy - knobR + 3.2}
               x2={cx}
               y2={cy - knobR + 10.6}
-              stroke="#FED7AA"
+              stroke={isLight ? '#FEF3C7' : '#FED7AA'}
               strokeWidth={0.55}
               opacity={0.75}
             />
@@ -308,12 +362,14 @@ export const RotaryPotentiometer: React.FC<RotaryPotentiometerProps> = ({
       </div>
 
       {/* Crisp tabular-nums digital frequency readout directly beneath */}
-      <div className="mt-0.5 flex flex-col items-center leading-tight">
-        <span className="font-mono text-[13px] font-semibold tabular-nums text-amber-400 tracking-tight">
-          {value.toFixed(2)} <span className="text-[10px] font-normal text-slate-400">Hz</span>
+      <div className={`${compact ? 'mt-0' : 'mt-0.5'} flex flex-col items-center leading-tight`}>
+        <span className={`font-mono ${compact ? 'text-[11.5px]' : 'text-[13px]'} font-semibold tabular-nums text-amber-700 dark:text-amber-400 tracking-tight`}>
+          {value.toFixed(2)} <span className="text-[10px] font-normal text-slate-500 dark:text-slate-400">Hz</span>
         </span>
         {sublabel && (
-          <span className="font-mono text-[10px] tabular-nums text-slate-500 mt-0.5">{sublabel}</span>
+          <span className={`font-mono ${compact ? 'text-[9px]' : 'text-[10px]'} tabular-nums text-slate-500 dark:text-slate-500 mt-0.5 whitespace-nowrap`}>
+            {sublabel}
+          </span>
         )}
       </div>
     </div>

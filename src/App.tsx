@@ -1,5 +1,5 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Download, Play } from 'lucide-react';
+import { Download, Moon, Play, Sun } from 'lucide-react';
 import {
   CircuitState,
   createInitialScopeHistory,
@@ -8,9 +8,14 @@ import {
 } from './engine/circuitEngine';
 import { PcbCanvas } from './components/PcbCanvas';
 import { ControlDeck } from './components/ControlDeck';
-import { AcademyLogoMark, useAcademyBrand } from './components/AcademyLogo';
 import type { ManualScenarioId } from './components/ProjectManualView';
 import { UiLocale, readStoredLocale, writeStoredLocale } from './utils/i18n';
+import {
+  ThemeMode,
+  applyThemeToDom,
+  readInitialTheme,
+  writeStoredTheme,
+} from './utils/theme';
 
 const INTRO_SESSION_KEY = 'bcd_intro_3d_seen_v1';
 
@@ -36,7 +41,6 @@ const KicadExportView = lazy(() =>
 type WorkspaceTab = 'simulator' | 'manual' | 'probe' | 'docs' | 'kicad';
 
 export default function App() {
-  const { brand } = useAcademyBrand();
   const [showIntro, setShowIntro] = useState<boolean>(() => {
     try {
       return window.sessionStorage.getItem(INTRO_SESSION_KEY) !== '1';
@@ -50,8 +54,11 @@ export default function App() {
   const [showTraces, setShowTraces] = useState<boolean>(false);
   const [showLabels, setShowLabels] = useState<boolean>(false);
   const [manualDocked, setManualDocked] = useState<boolean>(false);
+  const [rackVisible, setRackVisible] = useState<boolean>(true);
+  const [rackDockMode, setRackDockMode] = useState<'bottom' | 'right'>('bottom');
   const [pcbSpotlight, setPcbSpotlight] = useState<{ refs: string[]; label: string } | null>(null);
   const [locale, setLocale] = useState<UiLocale>(() => readStoredLocale());
+  const [theme, setTheme] = useState<ThemeMode>(() => readInitialTheme());
 
   const handleIntroComplete = useCallback(() => {
     try {
@@ -72,10 +79,22 @@ export default function App() {
     writeStoredLocale(next);
   }, []);
 
+  const handleToggleTheme = useCallback(() => {
+    setTheme((prev) => {
+      const next: ThemeMode = prev === 'dark' ? 'light' : 'dark';
+      writeStoredTheme(next);
+      return next;
+    });
+  }, []);
+
   useEffect(() => {
     document.documentElement.lang = locale;
     document.documentElement.dir = locale === 'ar' ? 'rtl' : 'ltr';
   }, [locale]);
+
+  useEffect(() => {
+    applyThemeToDom(theme);
+  }, [theme]);
 
   const [state, setState] = useState<CircuitState>(() => ({
     powerOn: true,
@@ -464,6 +483,8 @@ export default function App() {
         setShowTraces((v) => !v);
       } else if (e.key === 'l' || e.key === 'L') {
         setShowLabels((v) => !v);
+      } else if (e.key === 'h' || e.key === 'H') {
+        setRackVisible((v) => !v);
       } else if (e.key === 'p' || e.key === 'P') {
         handleTogglePower();
       }
@@ -487,9 +508,11 @@ export default function App() {
   return (
     <div
       dir={isAr ? 'rtl' : 'ltr'}
-      className={`min-h-screen flex flex-col workbench-grid text-slate-100 ${isAr ? 'font-arabic' : ''}`}
+      className={`min-h-screen flex flex-col workbench-grid text-slate-900 dark:text-slate-100 transition-colors duration-200 ${
+        isAr ? 'font-arabic' : ''
+      }`}
     >
-      {/* Cinematic 3D Hardware-Launch Opening Sequence */}
+      {/* Cinematic 3D Hardware-Launch Opening Sequence (Always Dark Obsidian Stage) */}
       {showIntro && (
         <Suspense
           fallback={
@@ -502,28 +525,24 @@ export default function App() {
         >
           <IntroSequence3D
             key={introRunKey}
-            logoDataUrl={brand.logoDataUrl}
-            academyNameEn={brand.nameEn}
-            academyNameAr={brand.nameAr}
             onComplete={handleIntroComplete}
           />
         </Suspense>
       )}
 
       {/* Swiss Industrial 3-Zone Top Bar */}
-      <header className="sticky top-0 z-30 flex items-center justify-between gap-8 px-6 py-3 bg-[#0E131D]/95 backdrop-blur-sm border-b border-slate-800/90">
-        {/* Zone 1: Academy Emblem + Brand Wordmark */}
+      <header className="sticky top-0 z-30 flex items-center justify-between gap-6 lg:gap-8 px-5 sm:px-6 py-3 bg-white/95 dark:bg-[#0E131D]/95 backdrop-blur-sm border-b border-slate-200 dark:border-slate-800/90 transition-colors duration-200">
+        {/* Zone 1: Brand Wordmark */}
         <button
           type="button"
           onClick={() => setActiveTab('simulator')}
-          className="flex items-center gap-3 text-start group shrink-0 cursor-pointer"
+          className="flex items-center text-start group shrink-0 cursor-pointer"
         >
-          <AcademyLogoMark logoDataUrl={brand.logoDataUrl} size="sm" alt={brand.nameEn} />
           <span className="flex flex-col items-start leading-tight">
-            <span className="font-display text-[15px] font-semibold tracking-tight text-slate-100 group-hover:text-amber-400 transition-colors whitespace-nowrap">
+            <span className="font-display text-[15px] font-semibold tracking-tight text-slate-900 dark:text-slate-100 group-hover:text-amber-700 dark:group-hover:text-amber-400 transition-colors whitespace-nowrap">
               {isAr ? 'مشروع العدّاد العشري' : 'BCD Counter Project'}
             </span>
-            <span className="text-[11px] font-mono tabular-nums text-slate-400 whitespace-nowrap">
+            <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400 whitespace-nowrap">
               {isAr ? (
                 <>
                   محمد مهران <span className="tech-ltr">(TH-3)</span>
@@ -546,8 +565,8 @@ export default function App() {
                 onClick={() => setActiveTab(item.id)}
                 className={`type-control py-1.5 border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   active
-                    ? 'text-amber-400 border-amber-400 font-semibold'
-                    : 'text-slate-400 border-transparent hover:text-slate-100'
+                    ? 'text-amber-700 dark:text-amber-400 border-amber-600 dark:border-amber-400 font-semibold'
+                    : 'text-slate-600 dark:text-slate-400 border-transparent hover:text-slate-900 dark:hover:text-slate-100'
                 }`}
               >
                 {isAr ? item.labelAr : item.labelEn}
@@ -556,13 +575,13 @@ export default function App() {
           })}
         </nav>
 
-        {/* Zone 3: Replay 3D Intro + Language Switch + Primary Action */}
-        <div className="flex items-center gap-3.5 shrink-0">
+        {/* Zone 3: Replay 3D Intro + Theme Switcher + Language Switch + Primary Action */}
+        <div className="flex items-center gap-3 shrink-0">
           <button
             type="button"
             onClick={handleReplayIntro}
             title={isAr ? 'إعادة تشغيل العرض ثلاثي الأبعاد' : 'Replay 3D Hardware Launch Intro'}
-            className="type-control hidden md:inline-flex items-center gap-1.5 text-slate-400 hover:text-amber-300 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="type-control hidden md:inline-flex items-center gap-1.5 text-slate-600 dark:text-slate-400 hover:text-amber-700 dark:hover:text-amber-300 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Play className="w-3 h-3 shrink-0" />
             <span>{isAr ? 'إعادة العرض 3D' : 'Replay 3D Intro'}</span>
@@ -570,12 +589,43 @@ export default function App() {
 
           <span className="hairline-sep h-4 hidden md:inline-block" aria-hidden="true" />
 
+          {/* Sun / Moon Theme Switcher */}
+          <button
+            type="button"
+            onClick={handleToggleTheme}
+            aria-label={
+              theme === 'dark'
+                ? isAr
+                  ? 'التبديل إلى الوضع النهاري'
+                  : 'Switch to Light Mode'
+                : isAr
+                  ? 'التبديل إلى الوضع الليلي'
+                  : 'Switch to Dark Mode'
+            }
+            title={
+              theme === 'dark'
+                ? isAr
+                  ? 'تفعيل الوضع النهاري الفاتح'
+                  : 'Switch to Light Mode'
+                : isAr
+                  ? 'تفعيل الوضع الليلي الداكن'
+                  : 'Switch to Dark Mode'
+            }
+            className="inline-flex items-center justify-center w-7 h-7 rounded-[3px] border border-slate-200 dark:border-slate-800 bg-slate-100/80 dark:bg-slate-900/70 text-slate-700 dark:text-slate-300 hover:border-amber-500/60 hover:text-amber-700 dark:hover:text-amber-300 transition-colors shrink-0 cursor-pointer"
+          >
+            {theme === 'dark' ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
+          </button>
+
+          <span className="hairline-sep h-4" aria-hidden="true" />
+
           <div className="flex items-center gap-2 text-xs" role="group" aria-label="Interface language">
             <button
               type="button"
               onClick={() => handleSetLocale('en')}
               className={`type-control transition-colors cursor-pointer whitespace-nowrap ${
-                !isAr ? 'text-amber-400 font-semibold' : 'text-slate-400 hover:text-slate-200'
+                !isAr
+                  ? 'text-amber-700 dark:text-amber-400 font-semibold'
+                  : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
               }`}
             >
               EN
@@ -585,7 +635,9 @@ export default function App() {
               type="button"
               onClick={() => handleSetLocale('ar')}
               className={`type-control font-arabic transition-colors cursor-pointer whitespace-nowrap ${
-                isAr ? 'text-amber-400 font-semibold' : 'text-slate-400 hover:text-slate-200'
+                isAr
+                  ? 'text-amber-700 dark:text-amber-400 font-semibold'
+                  : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
               }`}
             >
               عربي
@@ -597,7 +649,7 @@ export default function App() {
           <button
             type="button"
             onClick={handleDownloadKicadZip}
-            className="type-control inline-flex items-center gap-2 px-4 py-2 rounded-md font-semibold bg-amber-500 text-slate-950 hover:bg-amber-400 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="type-control inline-flex items-center gap-2 px-4 py-2 rounded-md font-semibold bg-amber-600 dark:bg-amber-500 text-white dark:text-slate-950 hover:bg-amber-700 dark:hover:bg-amber-400 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Download className="w-3.5 h-3.5 shrink-0" />
             <span>{isAr ? 'تحميل ملفات KiCad' : 'Download KiCad ZIP'}</span>
@@ -607,82 +659,129 @@ export default function App() {
 
       {/* Main Workspace */}
       <main className="flex-1 w-full">
-        {activeTab === 'simulator' && (
-          <div
-            className={`${
-              manualDocked ? 'max-w-[1640px]' : 'max-w-[1440px]'
-            } mx-auto px-5 py-4 flex flex-col xl:flex-row gap-5 items-start`}
-          >
-            {/* Primary Visual Anchor: Hardware Photography Stage + Machined Instrument Rack */}
-            <div className="flex-1 min-w-0 w-full flex flex-col gap-3.5">
-              <PcbCanvas
-                state={state}
-                signals={signals}
-                showTraces={showTraces}
-                showLabels={showLabels}
-                onToggleLabels={() => setShowLabels((v) => !v)}
-                locale={locale}
-                spotlightRefs={pcbSpotlight?.refs}
-                spotlightLabel={pcbSpotlight?.label ?? null}
-                onClearSpotlight={() => setPcbSpotlight(null)}
-                onTogglePower={handleTogglePower}
-                onToggleMode={handleToggleMode}
-                onToggleDir={handleToggleDir}
-                onManualStepPress={handleManualStepPress}
-                onManualStepRelease={handleManualStepRelease}
-                onResetPress={handleResetPress}
-                onResetRelease={handleResetRelease}
-                onChangeFreq={handleChangeFreq}
-              />
+        {activeTab === 'simulator' && (() => {
+          const effectiveRackDock: 'bottom' | 'right' = manualDocked ? 'bottom' : rackDockMode;
+          const useRowShell = manualDocked || (rackVisible && effectiveRackDock === 'right');
+          const expandedHeight = !manualDocked && (!rackVisible || effectiveRackDock === 'right');
 
-              <ControlDeck
-                state={state}
-                signals={signals}
-                showTraces={showTraces}
-                showLabels={showLabels}
-                compact={manualDocked}
-                locale={locale}
-                onToggleTraces={() => setShowTraces((v) => !v)}
-                onToggleLabels={() => setShowLabels((v) => !v)}
-                onTogglePower={handleTogglePower}
-                onToggleMode={handleToggleMode}
-                onToggleDir={handleToggleDir}
-                onChangeFreq={handleChangeFreq}
-                onManualStepClick={handleManualStepClick}
-                onResetClick={handleResetClick}
-                onJumpToValue={handleJumpToValue}
-                onChangeDisplayColor={handleChangeDisplayColor}
-              />
-            </div>
-
-            {/* Optional Docked 420px Split-View Project Monograph */}
-            {manualDocked && (
-              <Suspense
-                fallback={
-                  <div className="w-full xl:w-[420px] shrink-0 p-6 type-micro text-slate-400 border border-slate-800 rounded-md bg-[#0D1119]">
-                    {isAr ? 'جارٍ تحميل الدليل…' : 'Loading docked monograph…'}
-                  </div>
-                }
-              >
-                <ProjectManualView
-                  mode="docked"
-                  liveState={state}
+          return (
+            <div
+              className={`w-full max-w-[1920px] mx-auto px-2 sm:px-3 py-2 flex flex-col gap-2.5 ${
+                useRowShell ? 'xl:flex-row items-start' : ''
+              }`}
+            >
+              {/* Primary Visual Anchor: Hardware Photography Stage + Bottom Instrument Strip */}
+              <div className="flex-1 min-w-0 w-full flex flex-col gap-2.5">
+                <PcbCanvas
+                  state={state}
+                  signals={signals}
+                  showTraces={showTraces}
+                  onToggleTraces={() => setShowTraces((v) => !v)}
+                  showLabels={showLabels}
+                  onToggleLabels={() => setShowLabels((v) => !v)}
                   locale={locale}
-                  onChangeLocale={handleSetLocale}
-                  onLaunchScenario={handleLaunchManualScenario}
-                  onSpotlightRefs={handleSpotlightRefs}
-                  onToggleDock={handleToggleManualDock}
-                  onCloseDock={() => setManualDocked(false)}
+                  theme={theme}
+                  spotlightRefs={pcbSpotlight?.refs}
+                  spotlightLabel={pcbSpotlight?.label ?? null}
+                  onClearSpotlight={() => setPcbSpotlight(null)}
+                  rackDockMode={effectiveRackDock}
+                  rackVisible={rackVisible}
+                  onToggleRackDock={
+                    manualDocked
+                      ? undefined
+                      : () => setRackDockMode((m) => (m === 'bottom' ? 'right' : 'bottom'))
+                  }
+                  onToggleRackVisible={() => setRackVisible((v) => !v)}
+                  expandedHeight={expandedHeight}
+                  onTogglePower={handleTogglePower}
+                  onToggleMode={handleToggleMode}
+                  onToggleDir={handleToggleDir}
+                  onManualStepPress={handleManualStepPress}
+                  onManualStepRelease={handleManualStepRelease}
+                  onResetPress={handleResetPress}
+                  onResetRelease={handleResetRelease}
+                  onChangeFreq={handleChangeFreq}
                 />
-              </Suspense>
-            )}
-          </div>
-        )}
+
+                {rackVisible && effectiveRackDock === 'bottom' && (
+                  <ControlDeck
+                    state={state}
+                    signals={signals}
+                    showTraces={showTraces}
+                    showLabels={showLabels}
+                    compact={manualDocked}
+                    layoutMode="bottom"
+                    locale={locale}
+                    theme={theme}
+                    onToggleTraces={() => setShowTraces((v) => !v)}
+                    onToggleLabels={() => setShowLabels((v) => !v)}
+                    onTogglePower={handleTogglePower}
+                    onToggleMode={handleToggleMode}
+                    onToggleDir={handleToggleDir}
+                    onChangeFreq={handleChangeFreq}
+                    onManualStepClick={handleManualStepClick}
+                    onResetClick={handleResetClick}
+                    onJumpToValue={handleJumpToValue}
+                    onChangeDisplayColor={handleChangeDisplayColor}
+                  />
+                )}
+              </div>
+
+              {/* Optional Right-Docked Slim Instrument Inspector Rail */}
+              {!manualDocked && rackVisible && effectiveRackDock === 'right' && (
+                <div className="w-full xl:w-[296px] shrink-0">
+                  <ControlDeck
+                    state={state}
+                    signals={signals}
+                    showTraces={showTraces}
+                    showLabels={showLabels}
+                    compact={false}
+                    layoutMode="right"
+                    locale={locale}
+                    theme={theme}
+                    onToggleTraces={() => setShowTraces((v) => !v)}
+                    onToggleLabels={() => setShowLabels((v) => !v)}
+                    onTogglePower={handleTogglePower}
+                    onToggleMode={handleToggleMode}
+                    onToggleDir={handleToggleDir}
+                    onChangeFreq={handleChangeFreq}
+                    onManualStepClick={handleManualStepClick}
+                    onResetClick={handleResetClick}
+                    onJumpToValue={handleJumpToValue}
+                    onChangeDisplayColor={handleChangeDisplayColor}
+                  />
+                </div>
+              )}
+
+              {/* Optional Docked 420px Split-View Project Monograph */}
+              {manualDocked && (
+                <Suspense
+                  fallback={
+                    <div className="w-full xl:w-[420px] shrink-0 p-6 type-micro text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-800 rounded-md bg-white dark:bg-[#0D1119]">
+                      {isAr ? 'جارٍ تحميل الدليل…' : 'Loading docked monograph…'}
+                    </div>
+                  }
+                >
+                  <ProjectManualView
+                    mode="docked"
+                    liveState={state}
+                    locale={locale}
+                    onChangeLocale={handleSetLocale}
+                    onLaunchScenario={handleLaunchManualScenario}
+                    onSpotlightRefs={handleSpotlightRefs}
+                    onToggleDock={handleToggleManualDock}
+                    onCloseDock={() => setManualDocked(false)}
+                  />
+                </Suspense>
+              )}
+            </div>
+          );
+        })()}
 
         {activeTab !== 'simulator' && (
           <Suspense
             fallback={
-              <div className="max-w-[1360px] mx-auto px-6 py-12 type-micro text-slate-400">
+              <div className="max-w-[1360px] mx-auto px-6 py-12 type-micro text-slate-500 dark:text-slate-400">
                 {isAr ? 'جارٍ تحميل وحدة العمل…' : 'Loading workspace module…'}
               </div>
             }
@@ -701,7 +800,7 @@ export default function App() {
             {activeTab === 'probe' && <LogicProbeView state={state} signals={signals} locale={locale} />}
             {activeTab === 'docs' && (
               <div>
-                <div className="max-w-[1360px] mx-auto px-6 pt-6 flex items-center gap-4 border-b border-slate-800/80 pb-3">
+                <div className="max-w-[1360px] mx-auto px-6 pt-6 flex items-center gap-4 border-b border-slate-200 dark:border-slate-800/80 pb-3">
                   <div
                     role="tablist"
                     aria-label="Hardware documentation view"
@@ -714,8 +813,8 @@ export default function App() {
                       onClick={() => setDocsSubTab('bom')}
                       className={`type-control pb-2 -mb-3.5 border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
                         docsSubTab === 'bom'
-                          ? 'border-amber-400 text-amber-400 font-semibold'
-                          : 'border-transparent text-slate-400 hover:text-slate-100'
+                          ? 'border-amber-600 dark:border-amber-400 text-amber-700 dark:text-amber-400 font-semibold'
+                          : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                       }`}
                     >
                       {isAr ? (
@@ -733,8 +832,8 @@ export default function App() {
                       onClick={() => setDocsSubTab('netlist')}
                       className={`type-control pb-2 -mb-3.5 border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
                         docsSubTab === 'netlist'
-                          ? 'border-amber-400 text-amber-400 font-semibold'
-                          : 'border-transparent text-slate-400 hover:text-slate-100'
+                          ? 'border-amber-600 dark:border-amber-400 text-amber-700 dark:text-amber-400 font-semibold'
+                          : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                       }`}
                     >
                       {isAr ? 'شبكة التوصيلات طرفاً بطرف' : 'Pin-by-Pin Netlist'}
