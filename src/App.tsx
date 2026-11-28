@@ -1,7 +1,17 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Download, Moon, Sun } from 'lucide-react';
+import {
+  Activity,
+  BookOpen,
+  Cpu,
+  Download,
+  FolderArchive,
+  Moon,
+  Sun,
+  TableProperties,
+} from 'lucide-react';
 import {
   CircuitState,
+  ScopeSample,
   createInitialScopeHistory,
   deriveCircuitSignals,
   stepCounterHardware,
@@ -43,9 +53,13 @@ type WorkspaceTab = 'simulator' | 'manual' | 'probe' | 'docs' | 'kicad';
 export default function App() {
   const [showIntro, setShowIntro] = useState<boolean>(() => {
     try {
+      if (typeof window !== 'undefined') {
+        if (window.innerWidth < 768) return false;
+        if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return false;
+      }
       return window.localStorage.getItem(INTRO_SEEN_KEY) !== '1';
     } catch {
-      return true;
+      return false;
     }
   });
   const [activeTab, setActiveTab] = useState<WorkspaceTab>('simulator');
@@ -55,9 +69,21 @@ export default function App() {
   const [manualDocked, setManualDocked] = useState<boolean>(false);
   const [rackVisible, setRackVisible] = useState<boolean>(true);
   const [rackDockMode, setRackDockMode] = useState<'bottom' | 'right'>('bottom');
+  const [deckScopeOpen, setDeckScopeOpen] = useState<boolean>(false);
   const [pcbSpotlight, setPcbSpotlight] = useState<{ refs: string[]; label: string } | null>(null);
   const [locale, setLocale] = useState<UiLocale>(() => readStoredLocale());
   const [theme, setTheme] = useState<ThemeMode>(() => readInitialTheme());
+
+  // Disable desktop split-dock manual mode on viewports < 1024px
+  useEffect(() => {
+    const mq = window.matchMedia('(max-width: 1023px)');
+    const handleNarrow = () => {
+      if (mq.matches) setManualDocked(false);
+    };
+    handleNarrow();
+    mq.addEventListener?.('change', handleNarrow);
+    return () => mq.removeEventListener?.('change', handleNarrow);
+  }, []);
 
   useEffect(() => {
     if (!showIntro) return;
@@ -181,38 +207,41 @@ export default function App() {
     return () => window.clearInterval(intervalId);
   }, [state.powerOn, state.freqHz, triggerWrapFlash]);
 
-  // Real-time Logic Analyzer / Oscilloscope sampler (~20 Hz rolling waveform)
+  const [scopeHistory, setScopeHistory] = useState<ScopeSample[]>(() => createInitialScopeHistory(72));
+  const stateRef = useRef<CircuitState>(state);
+  stateRef.current = state;
+
+  // Decoupled 55ms oscilloscope sampler: only runs when scope tray or Logic Probe tab is actively open.
+  // Isolated from CircuitState so PcbCanvas & PcbBoardInspector3D never re-render 18x/sec unnecessarily.
+  const scopeActive = state.powerOn && (activeTab === 'probe' || (activeTab === 'simulator' && deckScopeOpen));
   useEffect(() => {
+    if (!scopeActive) return;
     const scopeId = window.setInterval(() => {
-      setState((prev) => {
-        if (!prev.powerOn) return prev;
-        const clkMain = prev.modeAuto ? prev.clkAutoLevel : prev.clkManualLevel;
-        const cpuIn = clkMain && prev.dirUp ? 0 : 1;
-        const cpdIn = clkMain && !prev.dirUp ? 0 : 1;
+      const cur = stateRef.current;
+      if (!cur.powerOn) return;
+      const clkMain = cur.modeAuto ? cur.clkAutoLevel : cur.clkManualLevel;
+      const cpuIn = clkMain && cur.dirUp ? 0 : 1;
+      const cpdIn = clkMain && !cur.dirUp ? 0 : 1;
 
-        // Inject realistic mechanical switch bounce chatter on CH1 when BTN_CLK was pressed
-        const queuedBounce = bounceQueueRef.current.shift();
-        const btnRaw =
-          queuedBounce !== undefined ? queuedBounce : prev.btnClkPressed ? 0 : 1;
+      // Inject realistic mechanical switch bounce chatter on CH1 when BTN_CLK was pressed
+      const queuedBounce = bounceQueueRef.current.shift();
+      const btnRaw =
+        queuedBounce !== undefined ? queuedBounce : cur.btnClkPressed ? 0 : 1;
 
-        const nextSample = {
-          btnRaw,
-          clkMain: clkMain ? 1 : 0,
-          cpuIn,
-          cpdIn,
-          mrPulse: prev.mrPulseActive || prev.btnRstPressed ? 1 : 0,
-          plPulse: prev.plPulseActive ? 0 : 1,
-        };
+      const nextSample: ScopeSample = {
+        btnRaw,
+        clkMain: clkMain ? 1 : 0,
+        cpuIn,
+        cpdIn,
+        mrPulse: cur.mrPulseActive || cur.btnRstPressed ? 1 : 0,
+        plPulse: cur.plPulseActive ? 0 : 1,
+      };
 
-        return {
-          ...prev,
-          scopeHistory: [...prev.scopeHistory.slice(1), nextSample],
-        };
-      });
+      setScopeHistory((prev) => [...prev.slice(1), nextSample]);
     }, 55);
 
     return () => window.clearInterval(scopeId);
-  }, []);
+  }, [scopeActive]);
 
   // Handlers
   const handleTogglePower = useCallback(() => {
@@ -397,10 +426,20 @@ export default function App() {
     void import('./utils/kicadExporter').then((m) => m.downloadKicad3dProjectZip());
   }, []);
 
+  const handleToggleTraces = useCallback(() => setShowTraces((v) => !v), []);
+  const handleToggleLabels = useCallback(() => setShowLabels((v) => !v), []);
+  const handleClearSpotlight = useCallback(() => setPcbSpotlight(null), []);
+  const handleToggleRackDock = useCallback(
+    () => setRackDockMode((m) => (m === 'bottom' ? 'right' : 'bottom')),
+    []
+  );
+  const handleToggleRackVisible = useCallback(() => setRackVisible((v) => !v), []);
+  const handleToggleDeckScope = useCallback(() => setDeckScopeOpen((v) => !v), []);
+
   const handleSpotlightRefs = useCallback((refs: string[], label: string) => {
     setPcbSpotlight({ refs, label });
     setActiveTab((prev) => {
-      if (prev === 'manual') {
+      if (prev === 'manual' && window.innerWidth >= 1024) {
         setManualDocked(true);
       }
       return 'simulator';
@@ -408,6 +447,11 @@ export default function App() {
   }, []);
 
   const handleToggleManualDock = useCallback(() => {
+    if (window.innerWidth < 1024) {
+      setManualDocked(false);
+      setActiveTab('manual');
+      return;
+    }
     if (activeTab === 'manual') {
       setManualDocked(true);
       setActiveTab('simulator');
@@ -500,18 +544,25 @@ export default function App() {
 
   const isAr = locale === 'ar';
 
-  const navItems: Array<{ id: WorkspaceTab; labelEn: string; labelAr: string }> = [
-    { id: 'simulator', labelEn: 'PCB Simulator', labelAr: 'محاكي اللوحة' },
-    { id: 'manual', labelEn: 'Project Manual', labelAr: 'دليل المشروع' },
-    { id: 'probe', labelEn: 'Logic Probe', labelAr: 'فاحص المنطق' },
-    { id: 'docs', labelEn: 'BOM & Netlist', labelAr: 'المكونات والشبكة' },
-    { id: 'kicad', labelEn: 'KiCad Export', labelAr: 'تصدير KiCad' },
+  const navItems: Array<{
+    id: WorkspaceTab;
+    labelEn: string;
+    labelAr: string;
+    shortEn: string;
+    shortAr: string;
+    Icon: typeof Cpu;
+  }> = [
+    { id: 'simulator', labelEn: 'PCB Simulator', labelAr: 'محاكي اللوحة', shortEn: 'Sim', shortAr: 'المحاكاة', Icon: Cpu },
+    { id: 'manual', labelEn: 'Project Manual', labelAr: 'دليل المشروع', shortEn: 'Manual', shortAr: 'الدليل', Icon: BookOpen },
+    { id: 'probe', labelEn: 'Logic Probe', labelAr: 'فاحص المنطق', shortEn: 'Probe', shortAr: 'الفاحص', Icon: Activity },
+    { id: 'docs', labelEn: 'BOM & Netlist', labelAr: 'المكونات والشبكة', shortEn: 'BOM', shortAr: 'المكونات', Icon: TableProperties },
+    { id: 'kicad', labelEn: 'KiCad Export', labelAr: 'تصدير KiCad', shortEn: 'KiCad', shortAr: 'KiCad', Icon: FolderArchive },
   ];
 
   return (
     <div
       dir={isAr ? 'rtl' : 'ltr'}
-      className={`min-h-screen flex flex-col workbench-grid text-slate-900 dark:text-slate-100 transition-colors duration-200 ${
+      className={`min-h-screen flex flex-col overflow-x-clip workbench-grid text-slate-900 dark:text-slate-100 transition-colors duration-200 ${
         isAr ? 'font-arabic' : ''
       }`}
     >
@@ -530,19 +581,20 @@ export default function App() {
         </Suspense>
       )}
 
-      {/* Swiss Industrial 3-Zone Top Bar */}
-      <header className="sticky top-0 z-30 flex items-center justify-between gap-6 lg:gap-8 px-5 sm:px-6 py-3 bg-white/95 dark:bg-[#0E131D]/95 backdrop-blur-sm border-b border-slate-200 dark:border-slate-800/90 transition-colors duration-200">
+      {/* Swiss Industrial 3-Zone Top Bar (Compact 1-row on mobile, identical on desktop >= md) */}
+      <header className="sticky top-0 z-30 flex items-center justify-between gap-2 md:gap-6 lg:gap-8 px-3 py-2 md:px-6 md:py-3 bg-white/95 dark:bg-[#0E131D]/95 backdrop-blur-sm border-b border-slate-200 dark:border-slate-800/90 transition-colors duration-200">
         {/* Zone 1: Brand Wordmark */}
         <button
           type="button"
           onClick={() => setActiveTab('simulator')}
-          className="flex items-center text-start group shrink-0 cursor-pointer"
+          className="flex items-center text-start group min-w-0 shrink cursor-pointer"
         >
-          <span className="flex flex-col items-start leading-tight">
-            <span className="font-display text-[15px] font-semibold tracking-tight text-slate-900 dark:text-slate-100 group-hover:text-amber-700 dark:group-hover:text-amber-400 transition-colors whitespace-nowrap">
-              {isAr ? 'مشروع العدّاد العشري' : 'BCD Counter Project'}
+          <span className="flex flex-col items-start leading-tight min-w-0">
+            <span className="font-display text-[13.5px] md:text-[15px] font-semibold tracking-tight text-slate-900 dark:text-slate-100 group-hover:text-amber-700 dark:group-hover:text-amber-400 transition-colors whitespace-nowrap truncate">
+              <span className="md:hidden">{isAr ? 'العدّاد 0/100' : '0/100 BCD Counter'}</span>
+              <span className="hidden md:inline">{isAr ? 'مشروع العدّاد العشري' : 'BCD Counter Project'}</span>
             </span>
-            <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400 whitespace-nowrap">
+            <span className="hidden sm:block text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400 whitespace-nowrap">
               {isAr ? (
                 <>
                   محمد مهران <span className="tech-ltr">(TH-3)</span>
@@ -554,8 +606,8 @@ export default function App() {
           </span>
         </button>
 
-        {/* Zone 2: 5 clean single-line navigation links */}
-        <nav aria-label="Primary sections" className="flex items-center gap-6 overflow-x-auto">
+        {/* Zone 2: 5 clean single-line navigation links (Desktop >= md; Mobile uses fixed bottom tab bar) */}
+        <nav aria-label="Primary sections" className="hidden md:flex items-center gap-6 overflow-x-auto">
           {navItems.map((item) => {
             const active = activeTab === item.id;
             return (
@@ -576,7 +628,7 @@ export default function App() {
         </nav>
 
         {/* Zone 3: Theme Switcher + Language Switch + Primary Action */}
-        <div className="flex items-center gap-3 shrink-0">
+        <div className="flex items-center gap-2 md:gap-3 shrink-0">
           {/* Sun / Moon Theme Switcher */}
           <button
             type="button"
@@ -599,18 +651,18 @@ export default function App() {
                   ? 'تفعيل الوضع الليلي الداكن'
                   : 'Switch to Dark Mode'
             }
-            className="inline-flex items-center justify-center w-7 h-7 rounded-[3px] border border-slate-200 dark:border-slate-800 bg-slate-100/80 dark:bg-slate-900/70 text-slate-700 dark:text-slate-300 hover:border-amber-500/60 hover:text-amber-700 dark:hover:text-amber-300 transition-colors shrink-0 cursor-pointer"
+            className="inline-flex items-center justify-center w-8 h-8 md:w-7 md:h-7 rounded-[3px] border border-slate-200 dark:border-slate-800 bg-slate-100/80 dark:bg-slate-900/70 text-slate-700 dark:text-slate-300 hover:border-amber-500/60 hover:text-amber-700 dark:hover:text-amber-300 transition-colors shrink-0 cursor-pointer"
           >
             {theme === 'dark' ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
           </button>
 
           <span className="hairline-sep h-4" aria-hidden="true" />
 
-          <div className="flex items-center gap-2 text-xs" role="group" aria-label="Interface language">
+          <div className="flex items-center gap-1.5 md:gap-2 text-xs" role="group" aria-label="Interface language">
             <button
               type="button"
               onClick={() => handleSetLocale('en')}
-              className={`type-control transition-colors cursor-pointer whitespace-nowrap ${
+              className={`type-control py-1 md:py-0 transition-colors cursor-pointer whitespace-nowrap ${
                 !isAr
                   ? 'text-amber-700 dark:text-amber-400 font-semibold'
                   : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
@@ -622,7 +674,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => handleSetLocale('ar')}
-              className={`type-control font-arabic transition-colors cursor-pointer whitespace-nowrap ${
+              className={`type-control font-arabic py-1 md:py-0 transition-colors cursor-pointer whitespace-nowrap ${
                 isAr
                   ? 'text-amber-700 dark:text-amber-400 font-semibold'
                   : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
@@ -637,16 +689,18 @@ export default function App() {
           <button
             type="button"
             onClick={handleDownloadKicadZip}
-            className="type-control inline-flex items-center gap-2 px-4 py-2 rounded-md font-semibold bg-amber-600 dark:bg-amber-500 text-white dark:text-slate-950 hover:bg-amber-700 dark:hover:bg-amber-400 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            title={isAr ? 'تحميل KiCad 3D + المحاكاة (.zip)' : 'Download KiCad 3D + Sim ZIP'}
+            className="type-control inline-flex items-center gap-1.5 md:gap-2 px-2.5 py-1.5 md:px-4 md:py-2 rounded-md font-semibold bg-amber-600 dark:bg-amber-500 text-white dark:text-slate-950 hover:bg-amber-700 dark:hover:bg-amber-400 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Download className="w-3.5 h-3.5 shrink-0" />
-            <span>{isAr ? 'تحميل KiCad 3D + المحاكاة' : 'KiCad 3D + Sim ZIP'}</span>
+            <span className="md:hidden text-[11.5px]">KiCad</span>
+            <span className="hidden md:inline">{isAr ? 'تحميل KiCad 3D + المحاكاة' : 'KiCad 3D + Sim ZIP'}</span>
           </button>
         </div>
       </header>
 
-      {/* Main Workspace */}
-      <main className="flex-1 w-full">
+      {/* Main Workspace (pb-16 on mobile for fixed bottom tab bar; unchanged on md+) */}
+      <main className="flex-1 w-full pb-16 md:pb-0">
         {activeTab === 'simulator' && (() => {
           const effectiveRackDock: 'bottom' | 'right' = manualDocked ? 'bottom' : rackDockMode;
           const useRowShell = manualDocked || (rackVisible && effectiveRackDock === 'right');
@@ -664,22 +718,18 @@ export default function App() {
                   state={state}
                   signals={signals}
                   showTraces={showTraces}
-                  onToggleTraces={() => setShowTraces((v) => !v)}
+                  onToggleTraces={handleToggleTraces}
                   showLabels={showLabels}
-                  onToggleLabels={() => setShowLabels((v) => !v)}
+                  onToggleLabels={handleToggleLabels}
                   locale={locale}
                   theme={theme}
                   spotlightRefs={pcbSpotlight?.refs}
                   spotlightLabel={pcbSpotlight?.label ?? null}
-                  onClearSpotlight={() => setPcbSpotlight(null)}
+                  onClearSpotlight={handleClearSpotlight}
                   rackDockMode={effectiveRackDock}
                   rackVisible={rackVisible}
-                  onToggleRackDock={
-                    manualDocked
-                      ? undefined
-                      : () => setRackDockMode((m) => (m === 'bottom' ? 'right' : 'bottom'))
-                  }
-                  onToggleRackVisible={() => setRackVisible((v) => !v)}
+                  onToggleRackDock={manualDocked ? undefined : handleToggleRackDock}
+                  onToggleRackVisible={handleToggleRackVisible}
                   expandedHeight={expandedHeight}
                   onTogglePower={handleTogglePower}
                   onToggleMode={handleToggleMode}
@@ -695,19 +745,26 @@ export default function App() {
                   <ControlDeck
                     state={state}
                     signals={signals}
+                    scopeHistory={scopeHistory}
+                    scopeOpen={deckScopeOpen}
+                    onToggleScope={handleToggleDeckScope}
                     showTraces={showTraces}
                     showLabels={showLabels}
                     compact={manualDocked}
                     layoutMode="bottom"
                     locale={locale}
                     theme={theme}
-                    onToggleTraces={() => setShowTraces((v) => !v)}
-                    onToggleLabels={() => setShowLabels((v) => !v)}
+                    onToggleTraces={handleToggleTraces}
+                    onToggleLabels={handleToggleLabels}
                     onTogglePower={handleTogglePower}
                     onToggleMode={handleToggleMode}
                     onToggleDir={handleToggleDir}
                     onChangeFreq={handleChangeFreq}
+                    onManualStepPress={handleManualStepPress}
+                    onManualStepRelease={handleManualStepRelease}
                     onManualStepClick={handleManualStepClick}
+                    onResetPress={handleResetPress}
+                    onResetRelease={handleResetRelease}
                     onResetClick={handleResetClick}
                     onJumpToValue={handleJumpToValue}
                     onChangeDisplayColor={handleChangeDisplayColor}
@@ -721,19 +778,26 @@ export default function App() {
                   <ControlDeck
                     state={state}
                     signals={signals}
+                    scopeHistory={scopeHistory}
+                    scopeOpen={deckScopeOpen}
+                    onToggleScope={handleToggleDeckScope}
                     showTraces={showTraces}
                     showLabels={showLabels}
                     compact={false}
                     layoutMode="right"
                     locale={locale}
                     theme={theme}
-                    onToggleTraces={() => setShowTraces((v) => !v)}
-                    onToggleLabels={() => setShowLabels((v) => !v)}
+                    onToggleTraces={handleToggleTraces}
+                    onToggleLabels={handleToggleLabels}
                     onTogglePower={handleTogglePower}
                     onToggleMode={handleToggleMode}
                     onToggleDir={handleToggleDir}
                     onChangeFreq={handleChangeFreq}
+                    onManualStepPress={handleManualStepPress}
+                    onManualStepRelease={handleManualStepRelease}
                     onManualStepClick={handleManualStepClick}
+                    onResetPress={handleResetPress}
+                    onResetRelease={handleResetRelease}
                     onResetClick={handleResetClick}
                     onJumpToValue={handleJumpToValue}
                     onChangeDisplayColor={handleChangeDisplayColor}
@@ -741,7 +805,7 @@ export default function App() {
                 </div>
               )}
 
-              {/* Optional Docked 420px Split-View Project Monograph */}
+              {/* Optional Docked 420px Split-View Project Monograph (Desktop >= 1024px only) */}
               {manualDocked && (
                 <Suspense
                   fallback={
@@ -769,7 +833,7 @@ export default function App() {
         {activeTab !== 'simulator' && (
           <Suspense
             fallback={
-              <div className="max-w-[1360px] mx-auto px-6 py-12 type-micro text-slate-500 dark:text-slate-400">
+              <div className="max-w-[1360px] mx-auto px-4 sm:px-6 py-12 type-micro text-slate-500 dark:text-slate-400">
                 {isAr ? 'جارٍ تحميل وحدة العمل…' : 'Loading workspace module…'}
               </div>
             }
@@ -788,11 +852,11 @@ export default function App() {
             {activeTab === 'probe' && <LogicProbeView state={state} signals={signals} locale={locale} />}
             {activeTab === 'docs' && (
               <div>
-                <div className="max-w-[1360px] mx-auto px-6 pt-6 flex items-center gap-4 border-b border-slate-200 dark:border-slate-800/80 pb-3">
+                <div className="max-w-[1360px] mx-auto px-4 sm:px-6 pt-4 sm:pt-6 flex items-center gap-4 border-b border-slate-200 dark:border-slate-800/80 pb-3 overflow-x-auto no-scrollbar">
                   <div
                     role="tablist"
                     aria-label="Hardware documentation view"
-                    className="inline-flex items-center gap-6"
+                    className="inline-flex items-center gap-5 sm:gap-6"
                   >
                     <button
                       type="button"
@@ -835,6 +899,43 @@ export default function App() {
           </Suspense>
         )}
       </main>
+
+      {/* Fixed Thumb-Zone Mobile Bottom Tab Bar (< 768px only; desktop unchanged) */}
+      <nav
+        aria-label={isAr ? 'التنقل السريع للهاتف' : 'Mobile bottom navigation'}
+        className="md:hidden no-print fixed bottom-0 inset-x-0 z-40 bg-white/95 dark:bg-[#0E131D]/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800/90 pb-[env(safe-area-inset-bottom)] shadow-[0_-2px_12px_rgba(15,23,42,0.06)] dark:shadow-[0_-4px_16px_rgba(0,0,0,0.45)]"
+      >
+        <div className="grid grid-cols-5 h-[52px]">
+          {navItems.map((item) => {
+            const active = activeTab === item.id;
+            const Icon = item.Icon;
+            return (
+              <button
+                key={`mob-${item.id}`}
+                type="button"
+                onClick={() => setActiveTab(item.id)}
+                aria-current={active ? 'page' : undefined}
+                className={`relative flex flex-col items-center justify-center gap-0.5 min-h-[44px] px-1 transition-colors cursor-pointer ${
+                  active
+                    ? 'text-amber-700 dark:text-amber-400 font-semibold'
+                    : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                }`}
+              >
+                {active && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute top-0 inset-x-3 h-[2px] rounded-b-full bg-amber-600 dark:bg-amber-400"
+                  />
+                )}
+                <Icon className="w-[18px] h-[18px] shrink-0" strokeWidth={active ? 2.25 : 1.75} />
+                <span className={`text-[10px] leading-tight tracking-tight truncate max-w-full ${isAr ? 'font-arabic' : ''}`}>
+                  {isAr ? item.shortAr : item.shortEn}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </nav>
     </div>
   );
 }

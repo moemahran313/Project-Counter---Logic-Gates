@@ -195,6 +195,13 @@
   line-height: 1.3;
 }
 
+.katex-display-wrap {
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+}
+
 .katex-display-wrap .katex-display {
   margin: 0.35rem 0;
   text-align: center;
@@ -202,6 +209,22 @@
 
 .katex-display-wrap .katex {
   font-size: 1.03em;
+}
+
+/* Mobile-friendly silent horizontal scroll strips */
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+button,
+[role="button"],
+[role="switch"] {
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
 }
 
 /* Hairline vertical key-value divider */

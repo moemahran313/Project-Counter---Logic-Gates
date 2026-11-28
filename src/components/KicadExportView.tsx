@@ -95,7 +95,7 @@ export const KicadExportView: React.FC<KicadExportViewProps> = ({ locale = 'en' 
   return (
     <div
       dir={isAr ? 'rtl' : 'ltr'}
-      className={`max-w-[1360px] mx-auto px-6 py-8 flex flex-col gap-8 ${isAr ? 'font-arabic' : ''}`}
+      className={`max-w-[1360px] mx-auto px-4 sm:px-6 py-5 sm:py-8 flex flex-col gap-6 sm:gap-8 ${isAr ? 'font-arabic' : ''}`}
     >
       {/* Top Header */}
       <div className="flex flex-wrap items-end justify-between gap-4 pb-6 border-b border-slate-200 dark:border-slate-800/90">
@@ -128,7 +128,7 @@ export const KicadExportView: React.FC<KicadExportViewProps> = ({ locale = 'en' 
         <button
           type="button"
           onClick={downloadKicad3dProjectZip}
-          className="type-control inline-flex items-center gap-2 px-4 py-2.5 rounded-sm font-semibold bg-amber-600 dark:bg-amber-500 text-white dark:text-slate-950 hover:bg-amber-700 dark:hover:bg-amber-400 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          className="type-control inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-sm font-semibold bg-amber-600 dark:bg-amber-500 text-white dark:text-slate-950 hover:bg-amber-700 dark:hover:bg-amber-400 transition-colors whitespace-normal sm:whitespace-nowrap text-center shrink-0 max-w-full cursor-pointer"
         >
           <FolderArchive className="w-4 h-4 shrink-0" />
           <span>{isAr ? 'تحميل مشروع KiCad 3D والمحاكاة (.zip)' : 'Download KiCad 3D + Sim Project (.zip)'}</span>
@@ -136,48 +136,48 @@ export const KicadExportView: React.FC<KicadExportViewProps> = ({ locale = 'en' 
       </div>
 
       {/* Swiss Hairline 4-Column Verification Specification Strip */}
-      <div className="grid grid-cols-2 md:grid-cols-4 border-y border-slate-200 dark:border-slate-800/90 divide-y md:divide-y-0 md:divide-x divide-slate-200 dark:divide-slate-800/90 bg-white dark:bg-transparent px-4 rounded-xs" dir="ltr">
-        <div className="py-4 pe-4">
+      <div className="grid grid-cols-2 md:grid-cols-4 border-y border-slate-200 dark:border-slate-800/90 divide-y md:divide-y-0 md:divide-x divide-slate-200 dark:divide-slate-800/90 bg-white dark:bg-transparent px-3 sm:px-4 rounded-xs" dir="ltr">
+        <div className="py-3.5 sm:py-4 pe-3 sm:pe-4 min-w-0">
           <div className="type-micro text-slate-500 dark:text-slate-400">Routed Connections</div>
-          <div className="mt-1.5 text-2xl font-mono font-bold tabular-nums text-emerald-700 dark:text-emerald-400">
+          <div className="mt-1.5 text-lg sm:text-2xl font-mono font-bold tabular-nums text-emerald-700 dark:text-emerald-400">
             {routed.routedConnections} / {routed.totalConnections}
           </div>
-          <div className="mt-1 text-xs font-mono text-slate-600 dark:text-slate-400">
+          <div className="mt-1 text-[11px] sm:text-xs font-mono text-slate-600 dark:text-slate-400">
             {routed.unroutedConnections.length} unrouted airwires
           </div>
         </div>
-        <div className="py-4 md:px-5">
+        <div className="py-3.5 sm:py-4 ps-3 md:px-5 min-w-0">
           <div className="type-micro text-slate-500 dark:text-slate-400">DRC Violations</div>
-          <div className="mt-1.5 text-2xl font-mono font-bold tabular-nums text-emerald-700 dark:text-emerald-400">
+          <div className="mt-1.5 text-lg sm:text-2xl font-mono font-bold tabular-nums text-emerald-700 dark:text-emerald-400">
             {totalDrcErrors} Errors
           </div>
-          <div className="mt-1 text-xs font-mono text-slate-600 dark:text-slate-400">
+          <div className="mt-1 text-[11px] sm:text-xs font-mono text-slate-600 dark:text-slate-400">
             0 shorts · 0 overlaps · 0 isolated GND
           </div>
         </div>
-        <div className="py-4 pe-4 md:px-5">
+        <div className="py-3.5 sm:py-4 pe-3 sm:pe-4 md:px-5 min-w-0">
           <div className="type-micro text-slate-500 dark:text-slate-400">Copper Routing</div>
-          <div className="mt-1.5 text-2xl font-mono font-bold tabular-nums text-slate-900 dark:text-slate-100">
+          <div className="mt-1.5 text-lg sm:text-2xl font-mono font-bold tabular-nums text-slate-900 dark:text-slate-100">
             {routed.segments.length} Tracks
           </div>
-          <div className="mt-1 text-xs font-mono text-slate-600 dark:text-slate-400">
+          <div className="mt-1 text-[11px] sm:text-xs font-mono text-slate-600 dark:text-slate-400">
             {routed.vias.length} vias · min gap ≥ 0.21 mm
           </div>
         </div>
-        <div className="py-4 md:ps-5">
+        <div className="py-3.5 sm:py-4 ps-3 md:ps-5 min-w-0">
           <div className="type-micro text-slate-500 dark:text-slate-400">Board Outline</div>
-          <div className="mt-1.5 text-2xl font-mono font-bold tabular-nums text-slate-900 dark:text-slate-100">
+          <div className="mt-1.5 text-lg sm:text-2xl font-mono font-bold tabular-nums text-slate-900 dark:text-slate-100">
             {BOARD_W_MM} × {BOARD_H_MM} mm
           </div>
-          <div className="mt-1 text-xs font-mono text-slate-600 dark:text-slate-400">
+          <div className="mt-1 text-[11px] sm:text-xs font-mono text-slate-600 dark:text-slate-400">
             {components.length} THT parts · 4× M3 · B.Cu GND
           </div>
         </div>
       </div>
 
       {/* Unified KiCad 3D Models + Simulation Schematic Specification Banner */}
-      <div className="bg-white dark:bg-[#0E131D] border border-slate-200 dark:border-slate-800/90 border-s-2 border-s-cyan-600 dark:border-s-cyan-400 rounded-e-md p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-6 shadow-2xs dark:shadow-none">
-        <div className="flex flex-col gap-2 max-w-3xl">
+      <div className="bg-white dark:bg-[#0E131D] border border-slate-200 dark:border-slate-800/90 border-s-2 border-s-cyan-600 dark:border-s-cyan-400 rounded-e-md p-4 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-5 sm:gap-6 shadow-2xs dark:shadow-none">
+        <div className="flex flex-col gap-2 max-w-3xl min-w-0">
           <div className="flex items-center gap-2 type-micro text-cyan-700 dark:text-cyan-400">
             <Box className="w-3.5 h-3.5 shrink-0" />
             <span>
@@ -223,7 +223,7 @@ export const KicadExportView: React.FC<KicadExportViewProps> = ({ locale = 'en' 
           <button
             type="button"
             onClick={downloadKicad3dProjectZip}
-            className="type-control inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-sm font-semibold bg-cyan-600 dark:bg-cyan-500 text-white dark:text-slate-950 hover:bg-cyan-700 dark:hover:bg-cyan-400 transition-colors whitespace-nowrap cursor-pointer"
+            className="type-control inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-sm font-semibold bg-cyan-600 dark:bg-cyan-500 text-white dark:text-slate-950 hover:bg-cyan-700 dark:hover:bg-cyan-400 transition-colors whitespace-normal sm:whitespace-nowrap text-center cursor-pointer"
           >
             <Box className="w-4 h-4 shrink-0" />
             <span>{isAr ? 'تحميل مشروع 3D والمحاكاة (.zip)' : 'Download KiCad 3D + Sim Project (.zip)'}</span>
@@ -234,12 +234,12 @@ export const KicadExportView: React.FC<KicadExportViewProps> = ({ locale = 'en' 
       {/* Main Two-Column Grid: True Routed 2-Layer KiCad PCB Viewer + Package Manifest */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
         {/* Left 2 Columns: Exact Routed F.Cu & B.Cu KiCad Preview */}
-        <div className="lg:col-span-2 bg-white dark:bg-[#111620] border border-slate-200 dark:border-slate-800/90 rounded-md overflow-hidden shadow-2xs dark:shadow-none">
+        <div className="lg:col-span-2 min-w-0 bg-white dark:bg-[#111620] border border-slate-200 dark:border-slate-800/90 rounded-md overflow-hidden shadow-2xs dark:shadow-none">
           <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 border-b border-slate-200 dark:border-slate-800/90 bg-slate-50 dark:bg-[#0D1119]" dir="ltr">
-            <div className="flex items-center gap-2 text-xs font-mono text-slate-800 dark:text-slate-200">
-              <Layers className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400" />
-              <span>logicbench_0_100_3d.kicad_pcb</span>
-              <span className="hairline-sep" aria-hidden="true" />
+            <div className="flex flex-wrap items-center gap-2 text-xs font-mono text-slate-800 dark:text-slate-200 min-w-0">
+              <Layers className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400 shrink-0" />
+              <span className="truncate">logicbench_0_100_3d.kicad_pcb</span>
+              <span className="hairline-sep hidden sm:inline-block" aria-hidden="true" />
               <span className="text-slate-500 dark:text-slate-400">180.0 × 125.0 mm · 2-Layer + 3D</span>
             </div>
             <div className="flex items-center gap-4 text-xs font-mono">
@@ -397,7 +397,7 @@ export const KicadExportView: React.FC<KicadExportViewProps> = ({ locale = 'en' 
         </div>
 
         {/* Right Column: Unified KiCad 3D + Sim Archive Manifest & Verification Steps */}
-        <div className="bg-white dark:bg-[#111620] border border-slate-200 dark:border-slate-800 rounded-lg p-5 flex flex-col gap-5 shadow-2xs dark:shadow-none">
+        <div className="min-w-0 bg-white dark:bg-[#111620] border border-slate-200 dark:border-slate-800 rounded-lg p-4 sm:p-5 flex flex-col gap-5 shadow-2xs dark:shadow-none">
           <div>
             <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100 mb-1">
               {isAr ? 'محتويات حزمة KiCad 3D + المحاكاة' : 'KiCad 3D + Sim Archive Contents'}
@@ -483,7 +483,7 @@ export const KicadExportView: React.FC<KicadExportViewProps> = ({ locale = 'en' 
             <FileCode className="w-4 h-4 text-amber-700 dark:text-amber-400" />
             Inspect Generated KiCad Output
           </div>
-          <div className="flex flex-wrap items-center gap-1 p-0.5 bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-md">
+          <div className="flex flex-nowrap sm:flex-wrap items-center gap-1 p-0.5 max-w-full overflow-x-auto no-scrollbar bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-md" dir="ltr">
             {(
               [
                 ['pcb3d', '3D .kicad_pcb'],
@@ -499,7 +499,7 @@ export const KicadExportView: React.FC<KicadExportViewProps> = ({ locale = 'en' 
                 key={id}
                 type="button"
                 onClick={() => setPreviewTab(id)}
-                className={`px-2.5 py-1 text-xs font-mono rounded-sm transition-colors cursor-pointer ${
+                className={`px-2.5 py-1 text-xs font-mono rounded-sm transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   previewTab === id
                     ? 'bg-slate-900 text-amber-400 dark:bg-slate-800 dark:text-amber-400 font-medium'
                     : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'

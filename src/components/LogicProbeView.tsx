@@ -143,7 +143,7 @@ export const LogicProbeView: React.FC<LogicProbeViewProps> = ({ state, signals, 
   return (
     <div
       dir={isAr ? 'rtl' : 'ltr'}
-      className={`max-w-[1360px] mx-auto px-6 py-8 flex flex-col gap-8 ${isAr ? 'font-arabic' : ''}`}
+      className={`max-w-[1360px] mx-auto px-4 sm:px-6 py-5 sm:py-8 flex flex-col gap-6 sm:gap-8 ${isAr ? 'font-arabic' : ''}`}
     >
       {/* Swiss Industrial Page Header */}
       <div className="flex flex-wrap items-end justify-between gap-4 pb-6 border-b border-slate-200 dark:border-slate-800/90">
@@ -181,24 +181,24 @@ export const LogicProbeView: React.FC<LogicProbeViewProps> = ({ state, signals, 
       {/* Live IC State Grid (Hairline Matrix, Zero Pill Bloat) */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
         {icCards.map((ic) => (
-          <div key={ic.ref} className="bg-white dark:bg-[#111620] border border-slate-200 dark:border-slate-800/90 rounded-md p-5 flex flex-col gap-3 shadow-2xs dark:shadow-none">
+          <div key={ic.ref} className="min-w-0 bg-white dark:bg-[#111620] border border-slate-200 dark:border-slate-800/90 rounded-md p-4 sm:p-5 flex flex-col gap-3 shadow-2xs dark:shadow-none">
             <div className="flex items-baseline justify-between gap-2 pb-2.5 border-b border-slate-200 dark:border-slate-800/80" dir="ltr">
-              <div className="flex items-center gap-2 font-mono text-sm">
-                <span className="font-semibold text-amber-700 dark:text-amber-400">{ic.ref}</span>
+              <div className="flex items-center gap-2 font-mono text-sm min-w-0">
+                <span className="font-semibold text-amber-700 dark:text-amber-400 shrink-0">{ic.ref}</span>
                 <span className="hairline-sep" aria-hidden="true" />
-                <span className="font-semibold text-slate-900 dark:text-slate-100">{ic.part}</span>
+                <span className="font-semibold text-slate-900 dark:text-slate-100 truncate">{ic.part}</span>
               </div>
             </div>
             <p className={`text-xs text-slate-600 dark:text-slate-400 ${isAr ? 'leading-[1.8]' : 'leading-relaxed'}`}>
               {isAr ? ic.roleAr : ic.roleEn}
             </p>
-            <div className="flex flex-col divide-y divide-slate-200/80 dark:divide-slate-800/60 border-t border-slate-200/80 dark:border-slate-800/60 pt-1" dir="ltr">
+            <div className="flex flex-col divide-y divide-slate-200/80 dark:divide-slate-800/60 border-t border-slate-200/80 dark:border-slate-800/60 pt-1 min-w-0" dir="ltr">
               {ic.pins.map((row) => {
                 const f = fmtSig(row.sig);
                 return (
-                  <div key={row.p} className="py-1.5 flex items-center justify-between gap-2 text-xs font-mono tabular-nums">
+                  <div key={row.p} className="py-1.5 flex items-center justify-between gap-2 text-xs font-mono tabular-nums min-w-0">
                     <span className="text-slate-500 dark:text-slate-400 shrink-0">{row.p}</span>
-                    <span className="text-slate-800 dark:text-slate-200 truncate">{row.net}</span>
+                    <span className="text-slate-800 dark:text-slate-200 truncate min-w-0">{row.net}</span>
                     <span className={`font-semibold shrink-0 ${f.cls}`}>{f.label}</span>
                   </div>
                 );

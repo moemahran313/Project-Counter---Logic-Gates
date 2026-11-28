@@ -170,7 +170,7 @@ export const RotaryPotentiometer: React.FC<RotaryPotentiometerProps> = ({
         }}
         onKeyDown={handleKeyDown}
         title="Drag vertically or scroll to adjust NE555 frequency (0.5–10.0 Hz). Double-click to reset to 1.50 Hz."
-        className={`relative ${
+        className={`relative touch-none ${
           compact ? 'w-[66px] h-[58px]' : 'w-[84px] h-[74px]'
         } flex items-center justify-center rounded-sm outline-none focus-visible:ring-1 focus-visible:ring-amber-400/80 ${
           disabled ? 'opacity-45 cursor-not-allowed' : dragging ? 'cursor-grabbing' : 'cursor-ns-resize'

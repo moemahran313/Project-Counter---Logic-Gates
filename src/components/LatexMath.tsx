@@ -36,7 +36,7 @@ export const LatexMath: React.FC<LatexMathProps> = ({
           hostRef.current = node;
         }}
         dir="ltr"
-        className={`katex-ltr katex-display-wrap overflow-x-auto text-slate-900 dark:text-slate-100 print-ink ${className}`}
+        className={`katex-ltr katex-display-wrap max-w-full min-w-0 overflow-x-auto text-slate-900 dark:text-slate-100 print-ink ${className}`}
       />
     );
   }

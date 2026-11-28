@@ -154,10 +154,11 @@ function createPcbMaskTexture(
   segments: ReturnType<typeof routePcbGeometry>['segments'],
   vias: ReturnType<typeof routePcbGeometry>['vias'],
   showLabels: boolean,
-  maxAnisotropy: number
+  maxAnisotropy: number,
+  textureWidth = 2048
 ): THREE.CanvasTexture {
-  const W = 2048;
-  const H = Math.round((W * BOARD_H_MM) / BOARD_W_MM); // 1422
+  const W = textureWidth;
+  const H = Math.round((W * BOARD_H_MM) / BOARD_W_MM);
   const canvas = document.createElement('canvas');
   canvas.width = W;
   canvas.height = H;
@@ -433,7 +434,7 @@ function createLedDomeGeometry(): THREE.LatheGeometry {
   return geom;
 }
 
-export const PcbBoardInspector3D: React.FC<PcbBoardInspector3DProps> = ({
+export const PcbBoardInspector3D: React.FC<PcbBoardInspector3DProps> = React.memo(({
   state,
   signals,
   showTraces,
@@ -522,15 +523,26 @@ export const PcbBoardInspector3D: React.FC<PcbBoardInspector3DProps> = ({
       return;
     }
 
+    const isMobileGpu =
+      window.innerWidth < 768 ||
+      Boolean(window.matchMedia?.('(pointer: coarse)').matches);
+    const maskTexWidth = isMobileGpu ? 1024 : 2048;
+
     const renderer = new THREE.WebGLRenderer({
       antialias: !isSoftwareGl,
-      powerPreference: 'high-performance',
+      powerPreference: isMobileGpu ? 'default' : 'high-performance',
     });
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.08;
-    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
-    renderer.shadowMap.enabled = !isSoftwareGl;
+    renderer.setPixelRatio(
+      isSoftwareGl
+        ? 1
+        : isMobileGpu
+          ? Math.min(window.devicePixelRatio, 1.25)
+          : Math.min(window.devicePixelRatio, 2)
+    );
+    renderer.shadowMap.enabled = !isSoftwareGl && !isMobileGpu;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
     const width = Math.max(1, container.clientWidth);
@@ -577,7 +589,7 @@ export const PcbBoardInspector3D: React.FC<PcbBoardInspector3DProps> = ({
 
     const keyLight = new THREE.DirectionalLight(0xfff7ed, 1.85);
     keyLight.position.set(12, 18, 10);
-    if (!isSoftwareGl) {
+    if (!isSoftwareGl && !isMobileGpu) {
       keyLight.castShadow = true;
       keyLight.shadow.mapSize.set(1024, 1024);
       keyLight.shadow.camera.left = -12;
@@ -633,7 +645,7 @@ export const PcbBoardInspector3D: React.FC<PcbBoardInspector3DProps> = ({
     const topPlaneGeom = track(new THREE.PlaneGeometry(BOARD_W, BOARD_H));
     topPlaneGeom.rotateX(-Math.PI / 2);
     let topMaskTex = track(
-      createPcbMaskTexture('top', components, routeGeom.segments, routeGeom.vias, propsRef.current.showLabels, maxAniso)
+      createPcbMaskTexture('top', components, routeGeom.segments, routeGeom.vias, propsRef.current.showLabels, maxAniso, maskTexWidth)
     );
     const topMaskMat = track(
       new THREE.MeshPhysicalMaterial({
@@ -653,7 +665,7 @@ export const PcbBoardInspector3D: React.FC<PcbBoardInspector3DProps> = ({
     const botPlaneGeom = track(new THREE.PlaneGeometry(BOARD_W, BOARD_H));
     botPlaneGeom.rotateX(Math.PI / 2);
     let botMaskTex = track(
-      createPcbMaskTexture('bottom', components, routeGeom.segments, routeGeom.vias, propsRef.current.showLabels, maxAniso)
+      createPcbMaskTexture('bottom', components, routeGeom.segments, routeGeom.vias, propsRef.current.showLabels, maxAniso, maskTexWidth)
     );
     const botMaskMat = track(
       new THREE.MeshPhysicalMaterial({
@@ -1858,8 +1870,8 @@ export const PcbBoardInspector3D: React.FC<PcbBoardInspector3DProps> = ({
         requestRender();
       },
       updateBoardTextures: (showLbl: boolean) => {
-        const nextTop = createPcbMaskTexture('top', components, routeGeom.segments, routeGeom.vias, showLbl, maxAniso);
-        const nextBot = createPcbMaskTexture('bottom', components, routeGeom.segments, routeGeom.vias, showLbl, maxAniso);
+        const nextTop = createPcbMaskTexture('top', components, routeGeom.segments, routeGeom.vias, showLbl, maxAniso, maskTexWidth);
+        const nextBot = createPcbMaskTexture('bottom', components, routeGeom.segments, routeGeom.vias, showLbl, maxAniso, maskTexWidth);
         topMaskMat.map = nextTop;
         topMaskMat.needsUpdate = true;
         botMaskMat.map = nextBot;
@@ -1953,11 +1965,11 @@ export const PcbBoardInspector3D: React.FC<PcbBoardInspector3DProps> = ({
 
   const isLightStage = backdrop === 'blueprint';
 
-  const presetItems: Array<{ id: CameraPreset; labelEn: string; labelAr: string }> = [
-    { id: 'front', labelEn: 'Front (F.Cu)', labelAr: 'الأمام' },
-    { id: 'back', labelEn: 'Back (Solder & Vias)', labelAr: 'الخلف (اللحام)' },
-    { id: 'iso', labelEn: 'Iso 45°', labelAr: 'منظور 45°' },
-    { id: 'edge', labelEn: 'FR-4 Edge', labelAr: 'الحافة' },
+  const presetItems: Array<{ id: CameraPreset; labelEn: string; shortEn: string; labelAr: string; shortAr: string }> = [
+    { id: 'front', labelEn: 'Front (F.Cu)', shortEn: 'Front', labelAr: 'الأمام', shortAr: 'الأمام' },
+    { id: 'back', labelEn: 'Back (Solder & Vias)', shortEn: 'Back', labelAr: 'الخلف (اللحام)', shortAr: 'الخلف' },
+    { id: 'iso', labelEn: 'Iso 45°', shortEn: 'Iso', labelAr: 'منظور 45°', shortAr: 'منظور' },
+    { id: 'edge', labelEn: 'FR-4 Edge', shortEn: 'Edge', labelAr: 'الحافة', shortAr: 'الحافة' },
   ];
 
   return (
@@ -1971,9 +1983,9 @@ export const PcbBoardInspector3D: React.FC<PcbBoardInspector3DProps> = ({
         </div>
       )}
 
-      {/* Minimal Top-Left Navigation Hint (unboxed clean typography, no backdrop-blur over WebGL) */}
+      {/* Minimal Top-Left Navigation Hint (desktop only; hidden on narrow/touch viewports) */}
       <div
-        className={`pointer-events-none absolute top-3 left-3 z-10 px-2.5 py-1 rounded-[3px] border text-[11px] font-mono ${
+        className={`hidden sm:block pointer-events-none absolute top-3 left-3 z-10 px-2.5 py-1 rounded-[3px] border text-[11px] font-mono ${
           isLightStage
             ? 'bg-white/95 border-slate-300 text-slate-700'
             : 'bg-[#0E121B]/92 border-white/[0.10] text-slate-300'
@@ -1984,9 +1996,9 @@ export const PcbBoardInspector3D: React.FC<PcbBoardInspector3DProps> = ({
           : 'Drag to orbit 360° · Scroll to zoom · Right-drag to pan · Flip Back to inspect solder fillets & B.Cu'}
       </div>
 
-      {/* Unified Sleek Bottom-Center 3D Inspector Dock (No backdrop-blur over WebGL, zero side clutter) */}
+      {/* Unified Sleek Bottom-Center 3D Inspector Dock (No backdrop-blur over WebGL, touch-friendly on mobile) */}
       <div
-        className={`absolute bottom-3 left-1/2 -translate-x-1/2 z-10 inline-flex items-center gap-1 p-1 rounded-[3px] border max-w-[96vw] overflow-x-auto ${
+        className={`absolute bottom-2 sm:bottom-3 left-1/2 -translate-x-1/2 z-10 inline-flex items-center gap-0.5 sm:gap-1 p-1 rounded-[3px] border max-w-[calc(100%-12px)] sm:max-w-[96vw] overflow-x-auto no-scrollbar ${
           isLightStage
             ? 'bg-white/95 border-slate-300 text-slate-800 shadow-[0_2px_10px_rgba(15,23,42,0.14)]'
             : 'bg-[#0E121B]/95 border-white/[0.12] text-slate-200 shadow-[0_4px_16px_rgba(0,0,0,0.55)]'
@@ -1999,7 +2011,7 @@ export const PcbBoardInspector3D: React.FC<PcbBoardInspector3DProps> = ({
               key={p.id}
               type="button"
               onClick={() => handleSelectPreset(p.id)}
-              className={`h-7 px-2.5 rounded-[2px] inline-flex items-center gap-1.5 font-mono text-[11px] transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`h-8 sm:h-7 px-2 sm:px-2.5 rounded-[2px] inline-flex items-center gap-1 sm:gap-1.5 font-mono text-[11px] transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 active
                   ? isLightStage
                     ? 'bg-amber-500/15 text-amber-800 border border-amber-500/50 font-semibold'
@@ -2010,7 +2022,8 @@ export const PcbBoardInspector3D: React.FC<PcbBoardInspector3DProps> = ({
               }`}
             >
               {p.id === 'back' && <FlipVertical2 className="w-3 h-3 shrink-0" />}
-              <span>{isAr ? p.labelAr : p.labelEn}</span>
+              <span className="sm:hidden">{isAr ? p.shortAr : p.shortEn}</span>
+              <span className="hidden sm:inline">{isAr ? p.labelAr : p.labelEn}</span>
             </button>
           );
         })}
@@ -2025,7 +2038,7 @@ export const PcbBoardInspector3D: React.FC<PcbBoardInspector3DProps> = ({
           onClick={handleToggleSpin}
           aria-pressed={autoSpin}
           title={isAr ? 'تدوير تلقائي' : 'Toggle Auto-Orbit'}
-          className={`h-7 px-2 rounded-[2px] inline-flex items-center gap-1 font-mono text-[11px] transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+          className={`h-8 sm:h-7 px-2 rounded-[2px] inline-flex items-center gap-1 font-mono text-[11px] transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
             autoSpin
               ? isLightStage
                 ? 'bg-amber-500/15 text-amber-800 border border-amber-500/50 font-semibold'
@@ -2035,7 +2048,7 @@ export const PcbBoardInspector3D: React.FC<PcbBoardInspector3DProps> = ({
                 : 'text-slate-300 hover:bg-white/[0.08] border border-transparent'
           }`}
         >
-          <Rotate3d className="w-3 h-3 shrink-0" />
+          <Rotate3d className="w-3.5 h-3.5 sm:w-3 sm:h-3 shrink-0" />
           <span className="hidden sm:inline">{isAr ? 'دوران' : 'Orbit'}</span>
         </button>
 
@@ -2043,11 +2056,11 @@ export const PcbBoardInspector3D: React.FC<PcbBoardInspector3DProps> = ({
           type="button"
           onClick={() => handleSelectPreset('iso')}
           title={isAr ? 'إعادة ضبط الكاميرا [0]' : 'Reset View [0]'}
-          className={`h-7 px-2 rounded-[2px] inline-flex items-center gap-1 font-mono text-[11px] transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+          className={`h-8 sm:h-7 px-2 rounded-[2px] inline-flex items-center gap-1 font-mono text-[11px] transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
             isLightStage ? 'text-slate-700 hover:bg-slate-100' : 'text-slate-300 hover:bg-white/[0.08]'
           }`}
         >
-          <RotateCcw className="w-3 h-3 shrink-0" />
+          <RotateCcw className="w-3.5 h-3.5 sm:w-3 sm:h-3 shrink-0" />
           <span className="hidden sm:inline">[0]</span>
         </button>
 
@@ -2062,7 +2075,7 @@ export const PcbBoardInspector3D: React.FC<PcbBoardInspector3DProps> = ({
               onClick={onToggleFullscreen}
               aria-label={isFullscreen ? 'Exit fullscreen' : 'Fullscreen workbench'}
               title={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen Workbench'}
-              className={`h-7 w-7 inline-flex items-center justify-center rounded-[2px] transition-colors shrink-0 cursor-pointer ${
+              className={`h-8 w-8 sm:h-7 sm:w-7 inline-flex items-center justify-center rounded-[2px] transition-colors shrink-0 cursor-pointer ${
                 isLightStage ? 'text-slate-700 hover:bg-slate-100' : 'text-slate-300 hover:bg-white/[0.08]'
               }`}
             >
@@ -2073,4 +2086,5 @@ export const PcbBoardInspector3D: React.FC<PcbBoardInspector3DProps> = ({
       </div>
     </div>
   );
-};
+});
+PcbBoardInspector3D.displayName = 'PcbBoardInspector3D';

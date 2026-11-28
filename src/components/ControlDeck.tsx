@@ -1,12 +1,17 @@
-import React, { useState } from 'react';
-import { CircuitState, DerivedSignals } from '../engine/circuitEngine';
+import React, { useRef, useState } from 'react';
+import { CircuitState, DerivedSignals, ScopeSample } from '../engine/circuitEngine';
 import type { UiLocale } from '../utils/i18n';
 import type { ThemeMode } from '../utils/theme';
 import { RotaryPotentiometer } from './RotaryPotentiometer';
 
+const MOBILE_FREQ_PRESETS = [0.5, 1, 2, 5, 10] as const;
+
 interface ControlDeckProps {
   state: CircuitState;
   signals: DerivedSignals;
+  scopeHistory?: ScopeSample[];
+  scopeOpen?: boolean;
+  onToggleScope?: () => void;
   showTraces: boolean;
   showLabels: boolean;
   compact?: boolean;
@@ -19,7 +24,11 @@ interface ControlDeckProps {
   onToggleMode: () => void;
   onToggleDir: () => void;
   onChangeFreq: (hz: number) => void;
+  onManualStepPress?: () => void;
+  onManualStepRelease?: () => void;
   onManualStepClick: () => void;
+  onResetPress?: () => void;
+  onResetRelease?: () => void;
   onResetClick: () => void;
   onJumpToValue: (val: number) => void;
   onChangeDisplayColor: (color: 'red' | 'green') => void;
@@ -142,7 +151,7 @@ const MechanicalRocker: React.FC<{
         onClick={onToggle}
         dir="ltr"
         className={`group relative ${
-          strip ? 'h-[26px]' : 'h-[30px]'
+          strip ? 'h-11 sm:h-[26px]' : 'h-11 sm:h-[30px]'
         } w-full rounded-[2px] bg-[#D4DAE3] dark:bg-[#080B10] border border-slate-300 dark:border-white/[0.09] shadow-[inset_0_2px_4px_rgba(15,23,42,0.18)] dark:shadow-[inset_0_2px_5px_rgba(0,0,0,0.85)] p-[3px] grid grid-cols-2 items-center cursor-pointer focus-visible:outline-1 focus-visible:outline-amber-500`}
       >
         {/* Sliding machined metal actuator block */}
@@ -201,8 +210,59 @@ const StudioKeycap: React.FC<{
   pressed?: boolean;
   disabled?: boolean;
   strip?: boolean;
+  onPress?: () => void;
+  onRelease?: () => void;
   onClick: () => void;
-}> = ({ caption, legendTop, legendSub, shortcut, accent = 'neutral', pressed = false, disabled = false, strip = false, onClick }) => {
+}> = ({
+  caption,
+  legendTop,
+  legendSub,
+  shortcut,
+  accent = 'neutral',
+  pressed = false,
+  disabled = false,
+  strip = false,
+  onPress,
+  onRelease,
+  onClick,
+}) => {
+  const pointerActiveRef = useRef(false);
+  const usePointerPair = Boolean(onPress && onRelease);
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (disabled || !usePointerPair) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    e.preventDefault();
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore capture errors
+    }
+    pointerActiveRef.current = true;
+    onPress?.();
+  };
+
+  const handlePointerFinish = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (!pointerActiveRef.current) return;
+    pointerActiveRef.current = false;
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      // Ignore release errors
+    }
+    onRelease?.();
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>) => {
+    if (disabled) return;
+    if ((e.key === 'Enter' || e.key === ' ') && !e.repeat) {
+      e.preventDefault();
+      onClick();
+    }
+  };
+
   return (
     <div className="flex flex-col items-center gap-1">
       <span className="font-mono text-[9.5px] uppercase tracking-[0.12em] text-slate-600 dark:text-slate-400">{caption}</span>
@@ -210,16 +270,21 @@ const StudioKeycap: React.FC<{
       <div
         dir="ltr"
         className={`${
-          strip ? 'w-[72px] h-[54px]' : 'w-[80px] h-[60px]'
+          strip ? 'w-[92px] h-[58px] sm:w-[72px] sm:h-[54px]' : 'w-[96px] h-[62px] sm:w-[80px] sm:h-[60px]'
         } rounded-[3px] bg-[#CBD5E1] dark:bg-[#06080D] p-[3px] border border-slate-300 dark:border-white/[0.08] shadow-[inset_0_2px_5px_rgba(15,23,42,0.2)] dark:shadow-[inset_0_2px_6px_rgba(0,0,0,0.9)]`}
       >
         <button
           type="button"
           disabled={disabled}
-          onClick={onClick}
+          onPointerDown={usePointerPair ? handlePointerDown : undefined}
+          onPointerUp={usePointerPair ? handlePointerFinish : undefined}
+          onPointerCancel={usePointerPair ? handlePointerFinish : undefined}
+          onLostPointerCapture={usePointerPair ? handlePointerFinish : undefined}
+          onKeyDown={usePointerPair ? handleKeyDown : undefined}
+          onClick={usePointerPair ? undefined : onClick}
           className={`relative w-full h-full rounded-[2px] flex flex-col items-start justify-between ${
             strip ? 'p-1.5' : 'p-2'
-          } text-left select-none transition-all duration-75 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-1 focus-visible:outline-amber-500 ${
+          } text-left select-none touch-none transition-all duration-75 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-1 focus-visible:outline-amber-500 ${
             accent === 'amber'
               ? 'bg-gradient-to-b from-white via-[#F4F6F9] to-[#E2E8F0] dark:from-[#2A2F3A] dark:via-[#212630] dark:to-[#171B23] border border-slate-300 dark:border-white/[0.14]'
               : 'bg-gradient-to-b from-[#F8FAFC] via-[#EEF2F7] to-[#DCE3ED] dark:from-[#252A34] dark:via-[#1D212B] dark:to-[#151820] border border-slate-300 dark:border-white/[0.11]'
@@ -245,7 +310,7 @@ const StudioKeycap: React.FC<{
           </div>
 
           {/* Engraved keyboard shortcut legend in bottom-right corner */}
-          <span className="absolute bottom-1 right-1 font-mono text-[8px] tracking-wider text-slate-500 border border-slate-300 dark:border-white/[0.08] px-1 py-[0.5px] rounded-[1px] leading-tight">
+          <span className="hidden sm:inline absolute bottom-1 right-1 font-mono text-[8px] tracking-wider text-slate-500 border border-slate-300 dark:border-white/[0.08] px-1 py-[0.5px] rounded-[1px] leading-tight">
             {shortcut}
           </span>
         </button>
@@ -254,9 +319,12 @@ const StudioKeycap: React.FC<{
   );
 };
 
-export const ControlDeck: React.FC<ControlDeckProps> = ({
+export const ControlDeck: React.FC<ControlDeckProps> = React.memo(({
   state,
   signals,
+  scopeHistory: externalScopeHistory,
+  scopeOpen: controlledScopeOpen,
+  onToggleScope,
   showTraces,
   showLabels,
   compact = false,
@@ -269,12 +337,20 @@ export const ControlDeck: React.FC<ControlDeckProps> = ({
   onToggleMode,
   onToggleDir,
   onChangeFreq,
+  onManualStepPress,
+  onManualStepRelease,
   onManualStepClick,
+  onResetPress,
+  onResetRelease,
   onResetClick,
   onJumpToValue,
   onChangeDisplayColor,
 }) => {
-  const [scopeOpen, setScopeOpen] = useState(false);
+  const [internalScopeOpen, setInternalScopeOpen] = useState(false);
+  const scopeOpen = controlledScopeOpen ?? internalScopeOpen;
+  const handleToggleScope = onToggleScope ?? (() => setInternalScopeOpen((v) => !v));
+  const activeScopeHistory = externalScopeHistory ?? state.scopeHistory;
+
   const isAr = locale === 'ar';
   const isLight = theme === 'light';
   const isRightRail = layoutMode === 'right';
@@ -305,30 +381,38 @@ export const ControlDeck: React.FC<ControlDeckProps> = ({
         : 'text-emerald-400';
 
   const scopeW = 540;
-  const btnRawPath = buildWavePath(
-    state.scopeHistory.map((s) => s.btnRaw),
-    11,
-    27,
-    scopeW
-  );
-  const clkMainPath = buildWavePath(
-    state.scopeHistory.map((s) => s.clkMain),
-    41,
-    57,
-    scopeW
-  );
-  const activeClkPath = buildWavePath(
-    state.scopeHistory.map((s) => (state.dirUp ? s.cpuIn : s.cpdIn)),
-    71,
-    87,
-    scopeW
-  );
-  const wrapPulsePath = buildWavePath(
-    state.scopeHistory.map((s) => (s.mrPulse > 0.5 || s.plPulse < 0.5 ? 1 : 0)),
-    101,
-    117,
-    scopeW
-  );
+  const btnRawPath = scopeOpen
+    ? buildWavePath(
+        activeScopeHistory.map((s) => s.btnRaw),
+        11,
+        27,
+        scopeW
+      )
+    : '';
+  const clkMainPath = scopeOpen
+    ? buildWavePath(
+        activeScopeHistory.map((s) => s.clkMain),
+        41,
+        57,
+        scopeW
+      )
+    : '';
+  const activeClkPath = scopeOpen
+    ? buildWavePath(
+        activeScopeHistory.map((s) => (state.dirUp ? s.cpuIn : s.cpdIn)),
+        71,
+        87,
+        scopeW
+      )
+    : '';
+  const wrapPulsePath = scopeOpen
+    ? buildWavePath(
+        activeScopeHistory.map((s) => (s.mrPulse > 0.5 || s.plPulse < 0.5 ? 1 : 0)),
+        101,
+        117,
+        scopeW
+      )
+    : '';
 
   return (
     <section
@@ -542,6 +626,8 @@ export const ControlDeck: React.FC<ControlDeckProps> = ({
                   pressed={state.btnClkPressed}
                   disabled={!state.powerOn || state.modeAuto}
                   strip
+                  onPress={onManualStepPress}
+                  onRelease={onManualStepRelease}
                   onClick={onManualStepClick}
                 />
                 <StudioKeycap
@@ -553,6 +639,8 @@ export const ControlDeck: React.FC<ControlDeckProps> = ({
                   pressed={state.btnRstPressed}
                   disabled={!state.powerOn}
                   strip
+                  onPress={onResetPress}
+                  onRelease={onResetRelease}
                   onClick={onResetClick}
                 />
               </div>
@@ -560,7 +648,7 @@ export const ControlDeck: React.FC<ControlDeckProps> = ({
           ) : (
             <>
               {/* MODULE 3: Physical Rotary Potentiometer Dial (RV1 NE555 Oscillator) */}
-              <div className="px-3 py-1.5 lg:border-e border-slate-300/80 dark:border-white/[0.08] flex flex-col items-center justify-between gap-0.5">
+              <div className="px-3 py-2 sm:py-1.5 lg:border-e border-slate-300/80 dark:border-white/[0.08] flex flex-col items-center justify-between gap-0.5">
                 <div className="w-full flex items-center justify-between gap-2">
                   <span className="font-mono text-[9.5px] uppercase tracking-[0.12em] text-slate-600 dark:text-slate-400 font-medium">
                     OSC FREQ
@@ -579,10 +667,32 @@ export const ControlDeck: React.FC<ControlDeckProps> = ({
                   compact={isStrip}
                   sublabel={`RV1 ${signals.rv1Kohm.toFixed(1)}kΩ · ${signals.periodMs}ms`}
                 />
+
+                {/* Mobile-only quick frequency preset tap bar (< md; desktop unchanged) */}
+                <div className="flex md:hidden items-center justify-center gap-1.5 mt-1.5 w-full" dir="ltr">
+                  {MOBILE_FREQ_PRESETS.map((hz) => {
+                    const active = Math.abs(state.freqHz - hz) < 0.06;
+                    return (
+                      <button
+                        key={hz}
+                        type="button"
+                        disabled={!state.powerOn}
+                        onClick={() => onChangeFreq(hz)}
+                        className={`flex-1 min-h-[36px] rounded-[2px] border font-mono text-[10.5px] tabular-nums transition-colors cursor-pointer disabled:opacity-40 ${
+                          active
+                            ? 'bg-amber-600 dark:bg-amber-500 text-white dark:text-slate-950 border-amber-700 dark:border-amber-400 font-semibold'
+                            : 'bg-white/85 dark:bg-[#0B0E15] border-slate-300 dark:border-white/[0.10] text-slate-700 dark:text-slate-300'
+                        }`}
+                      >
+                        {hz}Hz
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
 
               {/* MODULE 4: Recessed Square Studio Mechanical Keycaps (STEP & RESET) */}
-              <div className="px-3 py-2 lg:border-e border-slate-300/80 dark:border-white/[0.08] flex items-center justify-center gap-2.5">
+              <div className="px-3 py-2.5 sm:py-2 lg:border-e border-slate-300/80 dark:border-white/[0.08] flex items-center justify-center gap-4 sm:gap-2.5">
                 <StudioKeycap
                   caption="STEP"
                   legendTop={isAr ? 'خطوة' : 'CLK'}
@@ -592,6 +702,8 @@ export const ControlDeck: React.FC<ControlDeckProps> = ({
                   pressed={state.btnClkPressed}
                   disabled={!state.powerOn || state.modeAuto}
                   strip={isStrip}
+                  onPress={onManualStepPress}
+                  onRelease={onManualStepRelease}
                   onClick={onManualStepClick}
                 />
                 <StudioKeycap
@@ -603,6 +715,8 @@ export const ControlDeck: React.FC<ControlDeckProps> = ({
                   pressed={state.btnRstPressed}
                   disabled={!state.powerOn}
                   strip={isStrip}
+                  onPress={onResetPress}
+                  onRelease={onResetRelease}
                   onClick={onResetClick}
                 />
               </div>
@@ -625,7 +739,7 @@ export const ControlDeck: React.FC<ControlDeckProps> = ({
                 role="switch"
                 aria-checked={showTraces}
                 onClick={onToggleTraces}
-                className={`h-7 px-2 rounded-[2px] border font-mono text-[10px] tracking-wider flex items-center justify-between gap-1.5 transition-colors cursor-pointer ${
+                className={`h-9 sm:h-7 px-2 rounded-[2px] border font-mono text-[10px] tracking-wider flex items-center justify-between gap-1.5 transition-colors cursor-pointer ${
                   showTraces
                     ? 'bg-amber-50 dark:bg-[#1F2633] border-amber-500/60 dark:border-amber-500/45 text-amber-800 dark:text-amber-300 font-semibold'
                     : 'bg-white/80 dark:bg-[#0B0E15] border-slate-300 dark:border-white/[0.08] text-slate-700 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
@@ -643,7 +757,7 @@ export const ControlDeck: React.FC<ControlDeckProps> = ({
                 role="switch"
                 aria-checked={showLabels}
                 onClick={onToggleLabels}
-                className={`h-7 px-2 rounded-[2px] border font-mono text-[10px] tracking-wider flex items-center justify-between gap-1.5 transition-colors cursor-pointer ${
+                className={`h-9 sm:h-7 px-2 rounded-[2px] border font-mono text-[10px] tracking-wider flex items-center justify-between gap-1.5 transition-colors cursor-pointer ${
                   showLabels
                     ? 'bg-amber-50 dark:bg-[#1F2633] border-amber-500/60 dark:border-amber-500/45 text-amber-800 dark:text-amber-300 font-semibold'
                     : 'bg-white/80 dark:bg-[#0B0E15] border-slate-300 dark:border-white/[0.08] text-slate-700 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
@@ -663,7 +777,7 @@ export const ControlDeck: React.FC<ControlDeckProps> = ({
                 <button
                   type="button"
                   onClick={() => onChangeDisplayColor('red')}
-                  className={`px-1.5 py-0.5 font-mono text-[9.5px] rounded-[1px] transition-colors cursor-pointer ${
+                  className={`px-2 py-1.5 sm:px-1.5 sm:py-0.5 font-mono text-[9.5px] rounded-[1px] transition-colors cursor-pointer ${
                     state.displayColor === 'red'
                       ? 'bg-white dark:bg-[#262C37] text-red-700 dark:text-red-300 font-semibold shadow-2xs'
                       : 'text-slate-600 dark:text-slate-500 hover:text-slate-900 dark:hover:text-slate-300'
@@ -674,7 +788,7 @@ export const ControlDeck: React.FC<ControlDeckProps> = ({
                 <button
                   type="button"
                   onClick={() => onChangeDisplayColor('green')}
-                  className={`px-1.5 py-0.5 font-mono text-[9.5px] rounded-[1px] transition-colors cursor-pointer ${
+                  className={`px-2 py-1.5 sm:px-1.5 sm:py-0.5 font-mono text-[9.5px] rounded-[1px] transition-colors cursor-pointer ${
                     state.displayColor === 'green'
                       ? 'bg-white dark:bg-[#262C37] text-emerald-700 dark:text-emerald-300 font-semibold shadow-2xs'
                       : 'text-slate-600 dark:text-slate-500 hover:text-slate-900 dark:hover:text-slate-300'
@@ -690,7 +804,7 @@ export const ControlDeck: React.FC<ControlDeckProps> = ({
                   disabled={!state.powerOn}
                   onClick={() => onJumpToValue(98)}
                   title="Load 098 to inspect 099 → 100 → 000 wrap"
-                  className="h-6 px-1.5 rounded-[2px] font-mono text-[9.5px] tabular-nums bg-white/80 dark:bg-[#0B0E15] border border-slate-300 dark:border-white/[0.08] text-slate-700 dark:text-slate-300 hover:border-amber-500/60 hover:text-amber-700 dark:hover:text-amber-300 disabled:opacity-35 transition-colors cursor-pointer"
+                  className="h-9 sm:h-6 px-2.5 sm:px-1.5 rounded-[2px] font-mono text-[9.5px] tabular-nums bg-white/80 dark:bg-[#0B0E15] border border-slate-300 dark:border-white/[0.08] text-slate-700 dark:text-slate-300 hover:border-amber-500/60 hover:text-amber-700 dark:hover:text-amber-300 disabled:opacity-35 transition-colors cursor-pointer"
                 >
                   098
                 </button>
@@ -699,7 +813,7 @@ export const ControlDeck: React.FC<ControlDeckProps> = ({
                   disabled={!state.powerOn}
                   onClick={() => onJumpToValue(2)}
                   title="Load 002 to inspect 000 → 100 borrow wrap"
-                  className="h-6 px-1.5 rounded-[2px] font-mono text-[9.5px] tabular-nums bg-white/80 dark:bg-[#0B0E15] border border-slate-300 dark:border-white/[0.08] text-slate-700 dark:text-slate-300 hover:border-amber-500/60 hover:text-amber-700 dark:hover:text-amber-300 disabled:opacity-35 transition-colors cursor-pointer"
+                  className="h-9 sm:h-6 px-2.5 sm:px-1.5 rounded-[2px] font-mono text-[9.5px] tabular-nums bg-white/80 dark:bg-[#0B0E15] border border-slate-300 dark:border-white/[0.08] text-slate-700 dark:text-slate-300 hover:border-amber-500/60 hover:text-amber-700 dark:hover:text-amber-300 disabled:opacity-35 transition-colors cursor-pointer"
                 >
                   002
                 </button>
@@ -708,8 +822,8 @@ export const ControlDeck: React.FC<ControlDeckProps> = ({
               <button
                 type="button"
                 aria-expanded={scopeOpen}
-                onClick={() => setScopeOpen((v) => !v)}
-                className={`h-6 px-2 rounded-[2px] border font-mono text-[9.5px] tracking-wider flex items-center gap-1 transition-colors cursor-pointer ${
+                onClick={handleToggleScope}
+                className={`h-9 sm:h-6 px-2.5 sm:px-2 rounded-[2px] border font-mono text-[9.5px] tracking-wider flex items-center gap-1 transition-colors cursor-pointer ${
                   scopeOpen
                     ? 'bg-cyan-50 dark:bg-[#1F2633] border-cyan-600/50 dark:border-cyan-500/45 text-cyan-800 dark:text-cyan-300 font-semibold'
                     : 'bg-white/80 dark:bg-[#0B0E15] border-slate-300 dark:border-white/[0.08] text-slate-700 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
@@ -811,4 +925,5 @@ export const ControlDeck: React.FC<ControlDeckProps> = ({
       )}
     </section>
   );
-};
+});
+ControlDeck.displayName = 'ControlDeck';

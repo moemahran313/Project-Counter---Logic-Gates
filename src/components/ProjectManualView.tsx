@@ -864,8 +864,8 @@ export const ProjectManualView: React.FC<ProjectManualViewProps> = ({
   // Shared Monograph Editorial Body (renders cleanly in both full 2-column monograph and 420px docked panel)
   const monographContent = (
     <article
-      className={`min-w-0 flex-1 flex flex-col ${
-        isDocked ? 'gap-10' : 'max-w-[76ch] gap-14 print:max-w-none print:w-full print:gap-7'
+      className={`w-full min-w-0 flex-1 flex flex-col ${
+        isDocked ? 'gap-10' : 'max-w-[76ch] gap-10 sm:gap-14 print:max-w-none print:w-full print:gap-7'
       }`}
     >
       {/* ==================== ARCHITECTURAL COVER TITLE BLOCK ==================== */}
@@ -919,11 +919,11 @@ export const ProjectManualView: React.FC<ProjectManualViewProps> = ({
           </div>
 
           {!isDocked && (
-            <div className="no-print flex items-center gap-2 shrink-0">
+            <div className="no-print flex flex-wrap items-center gap-2 shrink-0">
               <button
                 type="button"
                 onClick={onToggleDock}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[3px] text-xs font-medium bg-amber-50 dark:bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-500/40 hover:bg-amber-600 dark:hover:bg-amber-500 hover:text-white dark:hover:text-slate-950 transition-colors whitespace-nowrap cursor-pointer"
+                className="hidden lg:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[3px] text-xs font-medium bg-amber-50 dark:bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-500/40 hover:bg-amber-600 dark:hover:bg-amber-500 hover:text-white dark:hover:text-slate-950 transition-colors whitespace-nowrap cursor-pointer"
               >
                 <PanelRightOpen className="w-3.5 h-3.5 shrink-0" />
                 <span>{isPureAr ? 'تثبيت بجانب اللوحة' : 'Dock Next to PCB'}</span>
@@ -1982,13 +1982,13 @@ export const ProjectManualView: React.FC<ProjectManualViewProps> = ({
         />
 
         <div className="no-print flex flex-col gap-3">
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex flex-nowrap sm:flex-wrap items-center gap-1.5 overflow-x-auto no-scrollbar max-w-full pb-0.5 sm:pb-0">
             {bomCategories.map((cat) => (
               <button
                 key={cat}
                 type="button"
                 onClick={() => setBomCategory(cat)}
-                className={`px-2.5 py-1 text-xs font-medium rounded-[2px] border transition-colors whitespace-nowrap cursor-pointer ${
+                className={`px-2.5 py-1.5 sm:py-1 text-xs font-medium rounded-[2px] border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   bomCategory === cat
                     ? 'bg-amber-600 dark:bg-amber-500 text-white dark:text-slate-950 border-amber-600 dark:border-amber-500 font-semibold'
                     : 'bg-white dark:bg-[#0C1018] text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-800 hover:text-slate-900 dark:hover:text-slate-100'
@@ -1999,8 +1999,8 @@ export const ProjectManualView: React.FC<ProjectManualViewProps> = ({
             ))}
           </div>
 
-          <div className="flex items-center justify-between gap-3">
-            <div className="relative flex-1 max-w-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
+            <div className="relative flex-1 min-w-[200px] sm:max-w-xs">
               <Search className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500 absolute start-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="search"
@@ -2188,10 +2188,10 @@ export const ProjectManualView: React.FC<ProjectManualViewProps> = ({
   return (
     <div
       dir={isPureAr ? 'rtl' : 'ltr'}
-      className={`max-w-[1180px] mx-auto px-5 sm:px-8 py-8 print:max-w-none print:px-0 print:py-0 ${isPureAr ? 'font-arabic' : ''}`}
+      className={`max-w-[1180px] mx-auto px-4 sm:px-8 py-5 sm:py-8 print:max-w-none print:px-0 print:py-0 ${isPureAr ? 'font-arabic' : ''}`}
     >
-      <div className="flex flex-col lg:flex-row items-start gap-10 lg:gap-14">
-        <aside className="no-print w-full lg:w-[240px] shrink-0 lg:sticky lg:top-[76px] flex flex-col gap-6">
+      <div className="flex flex-col lg:flex-row items-start gap-7 lg:gap-14">
+        <aside className="no-print w-full lg:w-[240px] shrink-0 lg:sticky lg:top-[76px] flex flex-col gap-4 lg:gap-6">
           <div className="flex flex-col gap-2">
             <div className="flex items-center justify-between text-[11px] font-mono text-slate-600 dark:text-slate-400">
               <span>{isPureAr ? 'فهرس الدليل' : 'Contents'}</span>
@@ -2208,7 +2208,7 @@ export const ProjectManualView: React.FC<ProjectManualViewProps> = ({
             </div>
           </div>
 
-          <nav aria-label="Manual chapters" className="flex flex-col border-s border-slate-200 dark:border-slate-800">
+          <nav aria-label="Manual chapters" className="grid grid-cols-2 sm:grid-cols-4 lg:flex lg:flex-col gap-x-2 lg:gap-x-0 lg:border-s border-slate-200 dark:border-slate-800">
             {CHAPTERS.map((ch) => {
               const active = activeChapterId === ch.id;
               return (
@@ -2216,10 +2216,10 @@ export const ProjectManualView: React.FC<ProjectManualViewProps> = ({
                   key={ch.id}
                   type="button"
                   onClick={() => scrollToChapter(ch.id)}
-                  className={`-ms-px ps-3.5 py-2 text-start text-xs transition-colors border-s-2 flex items-baseline gap-2.5 cursor-pointer ${
+                  className={`lg:-ms-px ps-2.5 lg:ps-3.5 py-2 text-start text-xs transition-colors border-s-2 flex items-baseline gap-2 lg:gap-2.5 min-w-0 cursor-pointer ${
                     active
                       ? 'border-amber-600 dark:border-amber-400 text-slate-900 dark:text-slate-100 font-semibold'
-                      : 'border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 hover:border-slate-400 dark:hover:border-slate-600'
+                      : 'border-slate-200/80 dark:border-slate-800/80 lg:border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 hover:border-slate-400 dark:hover:border-slate-600'
                   }`}
                 >
                   <span
@@ -2235,11 +2235,11 @@ export const ProjectManualView: React.FC<ProjectManualViewProps> = ({
             })}
           </nav>
 
-          <div className="pt-4 border-t border-slate-200 dark:border-slate-800/80 flex flex-col gap-2">
+          <div className="pt-3 lg:pt-4 border-t border-slate-200 dark:border-slate-800/80 flex flex-col gap-2">
             <button
               type="button"
               onClick={onToggleDock}
-              className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 rounded-[3px] text-xs font-semibold bg-amber-600 dark:bg-amber-500 text-white dark:text-slate-950 hover:bg-amber-700 dark:hover:bg-amber-400 transition-colors cursor-pointer whitespace-nowrap"
+              className="hidden lg:inline-flex w-full items-center justify-center gap-2 px-3 py-2 rounded-[3px] text-xs font-semibold bg-amber-600 dark:bg-amber-500 text-white dark:text-slate-950 hover:bg-amber-700 dark:hover:bg-amber-400 transition-colors cursor-pointer whitespace-nowrap"
             >
               <PanelRightOpen className="w-3.5 h-3.5 shrink-0" />
               <span>{isPureAr ? 'تثبيت الدليل بجانب اللوحة' : 'Dock Next to PCB'}</span>

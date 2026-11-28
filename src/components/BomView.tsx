@@ -55,7 +55,7 @@ export const BomView: React.FC<BomViewProps> = ({ locale = 'en' }) => {
   return (
     <div
       dir={isAr ? 'rtl' : 'ltr'}
-      className={`max-w-[1360px] mx-auto px-6 py-8 flex flex-col gap-6 ${isAr ? 'font-arabic' : ''}`}
+      className={`max-w-[1360px] mx-auto px-4 sm:px-6 py-5 sm:py-8 flex flex-col gap-5 sm:gap-6 ${isAr ? 'font-arabic' : ''}`}
     >
       {/* Header */}
       <div className="flex flex-wrap items-end justify-between gap-4 pb-6 border-b border-slate-200 dark:border-slate-800/90">
@@ -87,8 +87,8 @@ export const BomView: React.FC<BomViewProps> = ({ locale = 'en' }) => {
       </div>
 
       {/* Filter Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div className="flex flex-wrap items-center gap-1 p-1 bg-white dark:bg-[#111620] border border-slate-200 dark:border-slate-800/90 rounded-sm">
+      <div className="flex flex-wrap items-center justify-between gap-3 sm:gap-4 min-w-0">
+        <div className="flex flex-nowrap sm:flex-wrap items-center gap-1 p-1 max-w-full overflow-x-auto no-scrollbar bg-white dark:bg-[#111620] border border-slate-200 dark:border-slate-800/90 rounded-sm">
           {CATEGORIES.map((cat) => (
             <button
               key={cat}
@@ -105,15 +105,15 @@ export const BomView: React.FC<BomViewProps> = ({ locale = 'en' }) => {
           ))}
         </div>
 
-        <div className="flex flex-wrap items-center gap-4">
-          <div className="relative">
+        <div className="flex flex-wrap items-center gap-3 sm:gap-4 w-full sm:w-auto">
+          <div className="relative flex-1 sm:flex-initial">
             <Search className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500 absolute start-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder={isAr ? 'ابحث برمز القطعة أو القيمة...' : 'Filter designator or part...'}
-              className="ps-8 pe-3 py-1.5 w-60 rounded-sm bg-white dark:bg-[#111620] border border-slate-200 dark:border-slate-800/90 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-amber-600 dark:focus:border-amber-500"
+              className="ps-8 pe-3 py-1.5 w-full sm:w-60 rounded-sm bg-white dark:bg-[#111620] border border-slate-200 dark:border-slate-800/90 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-amber-600 dark:focus:border-amber-500"
             />
           </div>
           <span className="tech-ltr text-xs text-slate-600 dark:text-slate-400 whitespace-nowrap">
