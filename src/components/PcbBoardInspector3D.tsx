@@ -23,6 +23,10 @@ import {
   getNetSignal,
   getResistorBands,
 } from '../utils/pcbProbeHelpers';
+import {
+  TracedNetState,
+  pickNearestNetFeature,
+} from '../utils/continuityHelpers';
 import type { UiLocale } from '../utils/i18n';
 
 // 1 world unit = 10 mm -> board is 18.0 x 12.5 x 0.16 units
@@ -45,6 +49,9 @@ interface PcbBoardInspector3DProps {
   backdrop: StageBackdrop;
   locale: UiLocale;
   spotlightRefs?: string[];
+  continuityMode?: boolean;
+  tracedNet?: TracedNetState | null;
+  onSelectContinuityNet?: (netName: string | null, sourcePin?: string) => void;
   isFullscreen?: boolean;
   onToggleFullscreen?: () => void;
   onProbeChange: (info: ProbeInfo | null) => void;
@@ -442,6 +449,9 @@ export const PcbBoardInspector3D: React.FC<PcbBoardInspector3DProps> = React.mem
   backdrop,
   locale,
   spotlightRefs,
+  continuityMode = false,
+  tracedNet = null,
+  onSelectContinuityNet,
   isFullscreen = false,
   onToggleFullscreen,
   onProbeChange,
@@ -475,6 +485,9 @@ export const PcbBoardInspector3D: React.FC<PcbBoardInspector3DProps> = React.mem
     showLabels,
     backdrop,
     spotlightRefs,
+    continuityMode,
+    tracedNet,
+    onSelectContinuityNet,
     onProbeChange,
     onTogglePower,
     onToggleMode,
@@ -492,6 +505,9 @@ export const PcbBoardInspector3D: React.FC<PcbBoardInspector3DProps> = React.mem
     showLabels,
     backdrop,
     spotlightRefs,
+    continuityMode,
+    tracedNet,
+    onSelectContinuityNet,
     onProbeChange,
     onTogglePower,
     onToggleMode,
@@ -989,7 +1005,14 @@ export const PcbBoardInspector3D: React.FC<PcbBoardInspector3DProps> = React.mem
       hitProxies.push(proxy);
     };
 
-    // Board underside proxy so hovering solder side / traces also gives useful probe info
+    // Board front & underside proxies for millimeter-accurate pin/via/trace continuity picking
+    const topBoardProxyGeom = track(new THREE.BoxGeometry(BOARD_W, 0.02, BOARD_H));
+    const topBoardProxy = new THREE.Mesh(topBoardProxyGeom, hitProxyMat);
+    topBoardProxy.position.set(0, HALF_T + 0.02, 0);
+    topBoardProxy.layers.set(1);
+    topBoardProxy.userData = { isTopBoard: true };
+    boardRoot.add(topBoardProxy);
+
     const backBoardProxyGeom = track(new THREE.BoxGeometry(BOARD_W, 0.02, BOARD_H));
     const backBoardProxy = new THREE.Mesh(backBoardProxyGeom, hitProxyMat);
     backBoardProxy.position.set(0, -HALF_T - 0.02, 0);
@@ -997,6 +1020,8 @@ export const PcbBoardInspector3D: React.FC<PcbBoardInspector3DProps> = React.mem
     backBoardProxy.userData = { isBackBoard: true };
     boardRoot.add(backBoardProxy);
     hitProxies.push(backBoardProxy);
+
+    const boardFaceProxies: THREE.Mesh[] = [topBoardProxy, backBoardProxy];
 
     for (const comp of components) {
       // A) 7-Segment Displays (DS1, DS2, DS3)
@@ -1477,14 +1502,266 @@ export const PcbBoardInspector3D: React.FC<PcbBoardInspector3DProps> = React.mem
       }
     };
 
+    // ==================== 5B. 3D NET CONTINUITY OVERLAY & HOVER RETICLE ====================
+    const continuityGroup = new THREE.Group();
+    boardRoot.add(continuityGroup);
+
+    const contFcuMat = track(
+      new THREE.MeshBasicMaterial({ color: 0x22d3ee, toneMapped: false })
+    );
+    const contBcuMat = track(
+      new THREE.MeshBasicMaterial({ color: 0x60a5fa, toneMapped: false })
+    );
+    const contViaMat = track(
+      new THREE.MeshBasicMaterial({ color: 0x67e8f9, toneMapped: false })
+    );
+    const contPadMat = track(
+      new THREE.MeshBasicMaterial({ color: 0x22d3ee, side: THREE.DoubleSide, toneMapped: false })
+    );
+    const contSourceMat = track(
+      new THREE.MeshBasicMaterial({ color: 0xfbbf24, side: THREE.DoubleSide, toneMapped: false })
+    );
+    const contHaloMat = track(
+      new THREE.MeshBasicMaterial({
+        color: 0x22d3ee,
+        transparent: true,
+        opacity: 0.34,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+        toneMapped: false,
+      })
+    );
+    const contSourceHaloMat = track(
+      new THREE.MeshBasicMaterial({
+        color: 0xfbbf24,
+        transparent: true,
+        opacity: 0.42,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+        toneMapped: false,
+      })
+    );
+
+    // Shared reusable geometries for continuity beacons & hover reticle
+    const contRingGeom = track(new THREE.RingGeometry(0.085, 0.145, 20));
+    contRingGeom.rotateX(-Math.PI / 2);
+    const contHaloGeom = track(new THREE.RingGeometry(0.145, 0.22, 20));
+    contHaloGeom.rotateX(-Math.PI / 2);
+    const contPinBarrelGeom = track(new THREE.CylinderGeometry(0.042, 0.042, BOARD_THICKNESS + 0.18, 12));
+    const contFilletGlowGeom = track(new THREE.ConeGeometry(0.095, 0.11, 14));
+    contFilletGlowGeom.rotateX(Math.PI); // apex pointing downward (-Y) along clipped lead
+    const contViaBarrelGeom = track(new THREE.CylinderGeometry(0.045, 0.045, BOARD_THICKNESS + 0.055, 12));
+    const contViaRingGeom = track(new THREE.RingGeometry(0.045, 0.095, 16));
+    contViaRingGeom.rotateX(-Math.PI / 2);
+    const contTraceCapGeom = track(new THREE.CylinderGeometry(0.5, 0.5, 1, 10));
+
+    // Dynamic hover pad reticle (snaps to hovered pad/via in continuity mode)
+    const hoverReticleGroup = new THREE.Group();
+    hoverReticleGroup.visible = false;
+    const hoverReticleMat = track(
+      new THREE.MeshBasicMaterial({ color: 0xfbbf24, side: THREE.DoubleSide, toneMapped: false })
+    );
+    const hoverTopRing = new THREE.Mesh(contRingGeom, hoverReticleMat);
+    hoverTopRing.position.y = HALF_T + 0.026;
+    const hoverBotRing = new THREE.Mesh(contRingGeom, hoverReticleMat);
+    hoverBotRing.position.y = -(HALF_T + 0.026);
+    const hoverShaft = new THREE.Mesh(contPinBarrelGeom, hoverReticleMat);
+    hoverShaft.scale.set(0.55, 1, 0.55);
+    hoverReticleGroup.add(hoverTopRing, hoverBotRing, hoverShaft);
+    boardRoot.add(hoverReticleGroup);
+
+    let lastSyncedTracedKey = '';
+    const clearContinuityOverlay = () => {
+      while (continuityGroup.children.length > 0) {
+        const child = continuityGroup.children[0];
+        continuityGroup.remove(child);
+        if (child instanceof THREE.InstancedMesh) {
+          child.dispose();
+        }
+      }
+    };
+
+    const syncContinuityOverlay = () => {
+      const tn = propsRef.current.tracedNet;
+      const key = tn ? `${tn.netName}::${tn.sourcePin ?? ''}` : '';
+      if (key === lastSyncedTracedKey) return;
+      lastSyncedTracedKey = key;
+
+      clearContinuityOverlay();
+      if (!tn || !tn.netName) return;
+
+      const targetNet = tn.netName;
+
+      // 1. Highlighted F.Cu & B.Cu trace ribbons (raised proud of solder mask on both sides)
+      const fcuSegs = traceSegs.filter((s) => s.netName === targetNet && s.layer === 'F.Cu');
+      const bcuSegs = traceSegs.filter((s) => s.netName === targetNet && s.layer === 'B.Cu');
+
+      const addTraceInstanced = (segs: typeof traceSegs, mat: THREE.Material, yPos: number) => {
+        if (segs.length === 0) return;
+        const barMesh = new THREE.InstancedMesh(unitBoxGeom, mat, segs.length);
+        const capMesh = new THREE.InstancedMesh(contTraceCapGeom, mat, segs.length * 2);
+        for (let i = 0; i < segs.length; i++) {
+          const seg = segs[i];
+          const x1 = toWorldX(seg.x1);
+          const z1 = toWorldZ(seg.y1);
+          const x2 = toWorldX(seg.x2);
+          const z2 = toWorldZ(seg.y2);
+          const dx = x2 - x1;
+          const dz = z2 - z1;
+          const len = Math.max(0.006, Math.hypot(dx, dz));
+          const w = Math.max(0.048, seg.width * MM * 1.65);
+
+          _dummy.position.set((x1 + x2) / 2, yPos, (z1 + z2) / 2);
+          _dummy.rotation.set(0, -Math.atan2(dz, dx), 0);
+          _dummy.scale.set(len, 0.016, w);
+          _dummy.updateMatrix();
+          barMesh.setMatrixAt(i, _dummy.matrix);
+
+          _dummy.rotation.set(0, 0, 0);
+          _dummy.scale.set(w, 0.016, w);
+          _dummy.position.set(x1, yPos, z1);
+          _dummy.updateMatrix();
+          capMesh.setMatrixAt(i * 2, _dummy.matrix);
+          _dummy.position.set(x2, yPos, z2);
+          _dummy.updateMatrix();
+          capMesh.setMatrixAt(i * 2 + 1, _dummy.matrix);
+        }
+        barMesh.instanceMatrix.needsUpdate = true;
+        capMesh.instanceMatrix.needsUpdate = true;
+        continuityGroup.add(barMesh, capMesh);
+      };
+
+      addTraceInstanced(fcuSegs, contFcuMat, HALF_T + 0.015);
+      addTraceInstanced(bcuSegs, contBcuMat, -(HALF_T + 0.015));
+
+      // 2. Highlighted through-board plated vias on the traced net
+      const netVias = routeGeom.vias.filter((v) => v.netName === targetNet);
+      if (netVias.length > 0) {
+        const barrelInst = new THREE.InstancedMesh(contViaBarrelGeom, contViaMat, netVias.length);
+        const topRingInst = new THREE.InstancedMesh(contViaRingGeom, contViaMat, netVias.length);
+        const botRingInst = new THREE.InstancedMesh(contViaRingGeom, contViaMat, netVias.length);
+        netVias.forEach((v, idx) => {
+          const wx = toWorldX(v.x);
+          const wz = toWorldZ(v.y);
+          _dummy.rotation.set(0, 0, 0);
+          _dummy.scale.set(1, 1, 1);
+          _dummy.position.set(wx, 0, wz);
+          _dummy.updateMatrix();
+          barrelInst.setMatrixAt(idx, _dummy.matrix);
+
+          _dummy.position.set(wx, HALF_T + 0.02, wz);
+          _dummy.updateMatrix();
+          topRingInst.setMatrixAt(idx, _dummy.matrix);
+
+          _dummy.position.set(wx, -(HALF_T + 0.02), wz);
+          _dummy.updateMatrix();
+          botRingInst.setMatrixAt(idx, _dummy.matrix);
+        });
+        barrelInst.instanceMatrix.needsUpdate = true;
+        topRingInst.instanceMatrix.needsUpdate = true;
+        botRingInst.instanceMatrix.needsUpdate = true;
+        continuityGroup.add(barrelInst, topRingInst, botRingInst);
+      }
+
+      // 3. Connected THT pads (top & bottom glowing rings, through-board pin barrels, back solder cones)
+      const netPads = pinPads.filter((p) => p.net === targetNet);
+      if (netPads.length > 0) {
+        const normalPads = netPads.filter((p) => `${p.ref}:${p.pin}` !== tn.sourcePin);
+        const sourcePads = netPads.filter((p) => `${p.ref}:${p.pin}` === tn.sourcePin);
+
+        const addPadBeacons = (
+          list: typeof netPads,
+          ringMat: THREE.Material,
+          haloMat: THREE.Material,
+          scaleMul: number
+        ) => {
+          if (list.length === 0) return;
+          const topRings = new THREE.InstancedMesh(contRingGeom, ringMat, list.length);
+          const botRings = new THREE.InstancedMesh(contRingGeom, ringMat, list.length);
+          const topHalos = new THREE.InstancedMesh(contHaloGeom, haloMat, list.length);
+          const botHalos = new THREE.InstancedMesh(contHaloGeom, haloMat, list.length);
+          const barrels = new THREE.InstancedMesh(contPinBarrelGeom, ringMat, list.length);
+          const fillets = new THREE.InstancedMesh(contFilletGlowGeom, ringMat, list.length);
+
+          list.forEach((p, idx) => {
+            const wx = toWorldX(p.x);
+            const wz = toWorldZ(p.y);
+            const rScale = Math.max(0.85, (p.size / 1.55) * scaleMul);
+
+            _dummy.rotation.set(0, 0, 0);
+            _dummy.scale.set(rScale, 1, rScale);
+            _dummy.position.set(wx, HALF_T + 0.022, wz);
+            _dummy.updateMatrix();
+            topRings.setMatrixAt(idx, _dummy.matrix);
+            topHalos.setMatrixAt(idx, _dummy.matrix);
+
+            _dummy.position.set(wx, -(HALF_T + 0.022), wz);
+            _dummy.updateMatrix();
+            botRings.setMatrixAt(idx, _dummy.matrix);
+            botHalos.setMatrixAt(idx, _dummy.matrix);
+
+            _dummy.scale.set(scaleMul, 1, scaleMul);
+            _dummy.position.set(wx, -0.02, wz);
+            _dummy.updateMatrix();
+            barrels.setMatrixAt(idx, _dummy.matrix);
+
+            _dummy.position.set(wx, -(HALF_T + 0.052), wz);
+            _dummy.updateMatrix();
+            fillets.setMatrixAt(idx, _dummy.matrix);
+          });
+
+          topRings.instanceMatrix.needsUpdate = true;
+          botRings.instanceMatrix.needsUpdate = true;
+          topHalos.instanceMatrix.needsUpdate = true;
+          botHalos.instanceMatrix.needsUpdate = true;
+          barrels.instanceMatrix.needsUpdate = true;
+          fillets.instanceMatrix.needsUpdate = true;
+          continuityGroup.add(topRings, botRings, topHalos, botHalos, barrels, fillets);
+        };
+
+        addPadBeacons(normalPads, contPadMat, contHaloMat, 1.0);
+        addPadBeacons(sourcePads, contSourceMat, contSourceHaloMat, 1.24);
+      }
+
+      // 4. For GND, subtly frame the bottom continuous B.Cu GND copper pour border
+      if (targetNet === 'GND') {
+        const insetW = BOARD_W - 0.3;
+        const insetH = BOARD_H - 0.3;
+        const borderMesh = new THREE.InstancedMesh(unitBoxGeom, contBcuMat, 4);
+        const yBot = -(HALF_T + 0.013);
+        const edgeW = 0.04;
+        const edges: Array<[number, number, number, number]> = [
+          [0, -insetH / 2, insetW, edgeW],
+          [0, insetH / 2, insetW, edgeW],
+          [-insetW / 2, 0, edgeW, insetH],
+          [insetW / 2, 0, edgeW, insetH],
+        ];
+        edges.forEach(([ex, ez, sx, sz], idx) => {
+          _dummy.rotation.set(0, 0, 0);
+          _dummy.position.set(ex, yBot, ez);
+          _dummy.scale.set(sx, 0.012, sz);
+          _dummy.updateMatrix();
+          borderMesh.setMatrixAt(idx, _dummy.matrix);
+        });
+        borderMesh.instanceMatrix.needsUpdate = true;
+        continuityGroup.add(borderMesh);
+      }
+    };
+
     // ==================== 6. LIVE STATE & TRACE SYNCHRONIZATION ====================
     const updateMaterialsAndTraces = () => {
-      const { state: st, signals: sig, showTraces: trOn } = propsRef.current;
+      const { state: st, signals: sig, showTraces: trOn, tracedNet: tn } = propsRef.current;
 
       // Update live 3D copper traces on F.Cu and B.Cu
       for (let i = 0; i < traceSegs.length; i++) {
         const seg = traceSegs[i];
-        if (!trOn) {
+        if (tn && tn.netName) {
+          if (seg.netName === tn.netName) {
+            _color.setHex(seg.layer === 'F.Cu' ? 0x22d3ee : 0x60a5fa);
+          } else {
+            _color.setHex(seg.layer === 'F.Cu' ? 0x1a301e : 0x142618);
+          }
+        } else if (!trOn) {
           _color.setHex(seg.layer === 'F.Cu' ? 0x2f6338 : 0x26522e);
         } else {
           const s = getNetSignal(seg.netName, st, sig);
@@ -1499,6 +1776,7 @@ export const PcbBoardInspector3D: React.FC<PcbBoardInspector3DProps> = React.mem
       }
       if (traceInstanced.instanceColor) traceInstanced.instanceColor.needsUpdate = true;
       if (traceJointInstanced.instanceColor) traceJointInstanced.instanceColor.needsUpdate = true;
+      syncContinuityOverlay();
 
       // Update 7-Segment displays DS1, DS2, DS3 (pure vivid red/green when ON, deep charcoal when OFF)
       const isRed = st.displayColor === 'red';
@@ -1686,13 +1964,104 @@ export const PcbBoardInspector3D: React.FC<PcbBoardInspector3DProps> = React.mem
       return raycaster.intersectObjects(hitProxies, false);
     };
 
+    const pickBoardFaceAtPointer = (e: PointerEvent) => {
+      updateMouseFromEvent(e);
+      raycaster.setFromCamera(mouse, camera);
+      return raycaster.intersectObjects(boardFaceProxies, false);
+    };
+
+    const setHoverReticlePos = (mmX: number | null, mmY: number | null) => {
+      if (mmX === null || mmY === null) {
+        if (hoverReticleGroup.visible) {
+          hoverReticleGroup.visible = false;
+          requestRender();
+        }
+        return;
+      }
+      const wx = toWorldX(mmX);
+      const wz = toWorldZ(mmY);
+      if (
+        !hoverReticleGroup.visible ||
+        Math.abs(hoverReticleGroup.position.x - wx) > 0.001 ||
+        Math.abs(hoverReticleGroup.position.z - wz) > 0.001
+      ) {
+        hoverReticleGroup.position.set(wx, 0, wz);
+        hoverReticleGroup.visible = true;
+        requestRender();
+      }
+    };
+
     const onPointerMove = (e: PointerEvent) => {
       const now = performance.now();
-      if (now - lastHoverTs < 40) return; // throttle hover raycasts
+      if (now - lastHoverTs < 36) return; // throttle hover raycasts
       lastHoverTs = now;
+
+      // Dedicated Continuity Mode: surgical pin / pad / via / trace picking on BOTH front & back faces
+      if (propsRef.current.continuityMode) {
+        const faceHits = pickBoardFaceAtPointer(e);
+        if (faceHits.length === 0) {
+          setHoverReticlePos(null, null);
+          renderer.domElement.style.cursor = 'grab';
+          propsRef.current.onProbeChange(null);
+          return;
+        }
+        const faceHit = faceHits[0];
+        const isBack = Boolean((faceHit.object.userData as { isBackBoard?: boolean }).isBackBoard);
+        const hitMmX = faceHit.point.x / MM + BOARD_W_MM / 2;
+        const hitMmY = faceHit.point.z / MM + BOARD_H_MM / 2;
+        const feat = pickNearestNetFeature(
+          hitMmX,
+          hitMmY,
+          pinPads,
+          routeGeom.vias,
+          routeGeom.segments,
+          isBack ? 'B.Cu' : 'F.Cu'
+        );
+
+        if (feat) {
+          renderer.domElement.style.cursor = 'crosshair';
+          if (feat.pad) {
+            setHoverReticlePos(feat.pad.x, feat.pad.y);
+            const sig = feat.netName
+              ? getNetSignal(feat.netName, propsRef.current.state, propsRef.current.signals)
+              : 'OFF';
+            propsRef.current.onProbeChange({
+              net: `${feat.pad.ref}:${feat.pad.pin} (${feat.netName || 'NC'})`,
+              signal: sig,
+              detail: feat.netName
+                ? `Click to trace net · ${getNetDetail(feat.netName, propsRef.current.state)}`
+                : 'Unconnected (NC) pin · Click to verify open circuit',
+            });
+          } else if (feat.via) {
+            setHoverReticlePos(feat.via.x, feat.via.y);
+            propsRef.current.onProbeChange({
+              net: `VIA · ${feat.netName}`,
+              signal: getNetSignal(feat.netName, propsRef.current.state, propsRef.current.signals),
+              detail: `Click to trace net · Plated via (0.6/0.3 mm) · ${getNetDetail(feat.netName, propsRef.current.state)}`,
+            });
+          } else {
+            setHoverReticlePos(null, null);
+            propsRef.current.onProbeChange({
+              net: `${feat.netName} (${feat.layer ?? 'F.Cu'})`,
+              signal: getNetSignal(feat.netName, propsRef.current.state, propsRef.current.signals),
+              detail: `Click to trace net · ${getNetDetail(feat.netName, propsRef.current.state)}`,
+            });
+          }
+        } else {
+          setHoverReticlePos(null, null);
+          renderer.domElement.style.cursor = 'crosshair';
+          propsRef.current.onProbeChange({
+            net: isBack ? 'B.Cu (Continuity Probe)' : 'F.Cu (Continuity Probe)',
+            signal: propsRef.current.state.powerOn ? 'LOW' : 'OFF',
+            detail: `Hover any IC pin, solder pad, via, or trace to probe · X=${hitMmX.toFixed(1)}mm, Y=${hitMmY.toFixed(1)}mm`,
+          });
+        }
+        return;
+      }
 
       const hits = pickAtPointer(e);
       if (hits.length === 0) {
+        setHoverReticlePos(null, null);
         renderer.domElement.style.cursor = 'grab';
         propsRef.current.onProbeChange(null);
         return;
@@ -1706,53 +2075,53 @@ export const PcbBoardInspector3D: React.FC<PcbBoardInspector3DProps> = React.mem
       };
 
       if (data.comp) {
+        setHoverReticlePos(null, null);
         renderer.domElement.style.cursor = data.isInteractive ? 'pointer' : 'crosshair';
         propsRef.current.onProbeChange(
           getComponentDetail(data.comp, propsRef.current.state, propsRef.current.signals)
         );
       } else if (data.isBackBoard) {
-        renderer.domElement.style.cursor = 'grab';
-        // Convert world hit point back to PCB mm coordinates to find nearest B.Cu trace or solder pad
+        // Convert world hit point back to PCB mm coordinates to find nearest B.Cu trace, via, or solder pad
         const hitMmX = first.point.x / MM + BOARD_W_MM / 2;
         const hitMmY = first.point.z / MM + BOARD_H_MM / 2;
+        const feat = pickNearestNetFeature(hitMmX, hitMmY, pinPads, routeGeom.vias, routeGeom.segments, 'B.Cu');
 
-        let nearestViaDist = Infinity;
-        let nearestViaNet: string | null = null;
-        for (const v of routeGeom.vias) {
-          const d = Math.hypot(v.x - hitMmX, v.y - hitMmY);
-          if (d < 2.2 && d < nearestViaDist) {
-            nearestViaDist = d;
-            nearestViaNet = v.netName;
-          }
-        }
-        if (nearestViaNet) {
+        if (feat?.via) {
+          setHoverReticlePos(feat.via.x, feat.via.y);
+          renderer.domElement.style.cursor = 'pointer';
           propsRef.current.onProbeChange({
-            net: `VIA · ${nearestViaNet}`,
-            signal: getNetSignal(nearestViaNet, propsRef.current.state, propsRef.current.signals),
-            detail: `Plated via (0.6/0.3 mm) · ${getNetDetail(nearestViaNet, propsRef.current.state)}`,
+            net: `VIA · ${feat.netName}`,
+            signal: getNetSignal(feat.netName, propsRef.current.state, propsRef.current.signals),
+            detail: `Click to trace · Plated via (0.6/0.3 mm) · ${getNetDetail(feat.netName, propsRef.current.state)}`,
           });
           return;
         }
 
-        let nearestPadDist = Infinity;
-        let nearestPad: (typeof pinPads)[number] | null = null;
-        for (const p of pinPads) {
-          const d = Math.hypot(p.x - hitMmX, p.y - hitMmY);
-          if (d < 2.4 && d < nearestPadDist) {
-            nearestPadDist = d;
-            nearestPad = p;
-          }
-        }
-        if (nearestPad) {
-          const sig = getNetSignal(nearestPad.net || 'GND', propsRef.current.state, propsRef.current.signals);
+        if (feat?.pad) {
+          setHoverReticlePos(feat.pad.x, feat.pad.y);
+          renderer.domElement.style.cursor = 'pointer';
+          const sig = getNetSignal(feat.pad.net || 'GND', propsRef.current.state, propsRef.current.signals);
           propsRef.current.onProbeChange({
-            net: `${nearestPad.ref}:${nearestPad.pin} (${nearestPad.net || 'NC'})`,
+            net: `${feat.pad.ref}:${feat.pad.pin} (${feat.pad.net || 'NC'})`,
             signal: sig,
-            detail: `Back THT solder fillet · Pad Ø${nearestPad.size}mm / Drill Ø${nearestPad.drill}mm · ${getNetDetail(nearestPad.net || 'GND', propsRef.current.state)}`,
+            detail: `Click to trace · Back solder fillet · ${getNetDetail(feat.pad.net || 'GND', propsRef.current.state)}`,
           });
           return;
         }
 
+        if (feat?.kind === 'trace') {
+          setHoverReticlePos(null, null);
+          renderer.domElement.style.cursor = 'pointer';
+          propsRef.current.onProbeChange({
+            net: `${feat.netName} (${feat.layer ?? 'B.Cu'})`,
+            signal: getNetSignal(feat.netName, propsRef.current.state, propsRef.current.signals),
+            detail: `Click to trace · ${getNetDetail(feat.netName, propsRef.current.state)}`,
+          });
+          return;
+        }
+
+        setHoverReticlePos(null, null);
+        renderer.domElement.style.cursor = 'grab';
         propsRef.current.onProbeChange({
           net: 'B.Cu (Bottom Solder Side)',
           signal: propsRef.current.state.powerOn ? 'LOW' : 'OFF',
@@ -1764,6 +2133,7 @@ export const PcbBoardInspector3D: React.FC<PcbBoardInspector3DProps> = React.mem
     const onPointerDown = (e: PointerEvent) => {
       if (e.button !== 0) return;
       pointerDownPos = { x: e.clientX, y: e.clientY };
+      if (propsRef.current.continuityMode) return;
       const hits = pickAtPointer(e);
       if (hits.length > 0) {
         const comp = hits[0].object.userData.comp as PlacedComponent | undefined;
@@ -1786,22 +2156,103 @@ export const PcbBoardInspector3D: React.FC<PcbBoardInspector3DProps> = React.mem
       pointerDownPos = null;
       if (moved > 5) return; // orbit drag, not a click
 
-      const hits = pickAtPointer(e);
-      if (hits.length === 0) return;
-      const comp = hits[0].object.userData.comp as PlacedComponent | undefined;
-      if (!comp) return;
+      // Continuity Mode click: trace any clicked pad, via, or trace on Front or Back
+      if (propsRef.current.continuityMode) {
+        const faceHits = pickBoardFaceAtPointer(e);
+        if (faceHits.length === 0) {
+          propsRef.current.onSelectContinuityNet?.(null);
+          return;
+        }
+        const faceHit = faceHits[0];
+        const isBack = Boolean((faceHit.object.userData as { isBackBoard?: boolean }).isBackBoard);
+        const hitMmX = faceHit.point.x / MM + BOARD_W_MM / 2;
+        const hitMmY = faceHit.point.z / MM + BOARD_H_MM / 2;
+        const feat = pickNearestNetFeature(
+          hitMmX,
+          hitMmY,
+          pinPads,
+          routeGeom.vias,
+          routeGeom.segments,
+          isBack ? 'B.Cu' : 'F.Cu'
+        );
+        if (feat) {
+          if (feat.netName) {
+            propsRef.current.onSelectContinuityNet?.(feat.netName, feat.sourcePin);
+          } else if (feat.kind === 'pad') {
+            propsRef.current.onSelectContinuityNet?.('__NC__', feat.sourcePin);
+          }
+        } else {
+          propsRef.current.onSelectContinuityNet?.(null);
+        }
+        return;
+      }
 
-      if (comp.ref === 'SW1') propsRef.current.onTogglePower();
-      else if (comp.ref === 'SW2') propsRef.current.onToggleMode();
-      else if (comp.ref === 'SW3') propsRef.current.onToggleDir();
-      else if (comp.ref === 'RV1') {
-        const presets = [0.5, 1.0, 2.0, 5.0, 10.0];
-        const next = presets.find((p) => p > propsRef.current.state.freqHz + 0.15) ?? presets[0];
-        propsRef.current.onChangeFreq(next);
+      const hits = pickAtPointer(e);
+      if (hits.length === 0) {
+        if (propsRef.current.tracedNet) {
+          propsRef.current.onSelectContinuityNet?.(null);
+        }
+        return;
+      }
+
+      const first = hits[0];
+      const data = first.object.userData as {
+        comp?: PlacedComponent;
+        isBackBoard?: boolean;
+      };
+
+      if (data.comp) {
+        const comp = data.comp;
+        if (comp.ref === 'SW1') {
+          propsRef.current.onTogglePower();
+          return;
+        }
+        if (comp.ref === 'SW2') {
+          propsRef.current.onToggleMode();
+          return;
+        }
+        if (comp.ref === 'SW3') {
+          propsRef.current.onToggleDir();
+          return;
+        }
+        if (comp.ref === 'RV1') {
+          const presets = [0.5, 1.0, 2.0, 5.0, 10.0];
+          const next = presets.find((p) => p > propsRef.current.state.freqHz + 0.15) ?? presets[0];
+          propsRef.current.onChangeFreq(next);
+          return;
+        }
+        if (comp.ref === 'BTN_CLK' || comp.ref === 'BTN_RST') return;
+
+        // Clicking a non-interactive IC/part pin in normal 3D view also traces the clicked pin if close to a pad!
+        const faceHits = pickBoardFaceAtPointer(e);
+        if (faceHits.length > 0) {
+          const hitMmX = faceHits[0].point.x / MM + BOARD_W_MM / 2;
+          const hitMmY = faceHits[0].point.z / MM + BOARD_H_MM / 2;
+          const feat = pickNearestNetFeature(hitMmX, hitMmY, pinPads, routeGeom.vias, routeGeom.segments, 'F.Cu');
+          if (feat?.netName) {
+            propsRef.current.onSelectContinuityNet?.(feat.netName, feat.sourcePin);
+            return;
+          }
+        }
+        return;
+      }
+
+      if (data.isBackBoard) {
+        const hitMmX = first.point.x / MM + BOARD_W_MM / 2;
+        const hitMmY = first.point.z / MM + BOARD_H_MM / 2;
+        const feat = pickNearestNetFeature(hitMmX, hitMmY, pinPads, routeGeom.vias, routeGeom.segments, 'B.Cu');
+        if (feat?.netName) {
+          propsRef.current.onSelectContinuityNet?.(feat.netName, feat.sourcePin);
+        } else if (feat?.kind === 'pad') {
+          propsRef.current.onSelectContinuityNet?.('__NC__', feat.sourcePin);
+        } else if (propsRef.current.tracedNet) {
+          propsRef.current.onSelectContinuityNet?.(null);
+        }
       }
     };
 
     const onPointerLeave = () => {
+      setHoverReticlePos(null, null);
       propsRef.current.onProbeChange(null);
       if (activePressBtn) {
         if (activePressBtn === 'BTN_CLK') propsRef.current.onManualStepRelease();
@@ -1914,6 +2365,7 @@ export const PcbBoardInspector3D: React.FC<PcbBoardInspector3DProps> = React.mem
         }
         spotlightGroup.remove(child);
       }
+      clearContinuityOverlay();
       for (const res of disposables) {
         res.dispose();
       }
@@ -1924,10 +2376,10 @@ export const PcbBoardInspector3D: React.FC<PcbBoardInspector3DProps> = React.mem
     };
   }, [allPads, components, routeGeom]);
 
-  // Sync dynamic circuit state / traces / spotlights to live 3D scene without rebuilding WebGL
+  // Sync dynamic circuit state / traces / spotlights / continuity net to live 3D scene without rebuilding WebGL
   useEffect(() => {
     sceneHandlesRef.current?.updateMaterialsAndTraces();
-  }, [state, signals, showTraces, spotlightRefs]);
+  }, [state, signals, showTraces, spotlightRefs, tracedNet, continuityMode]);
 
   // Sync silkscreen labels toggle
   useEffect(() => {
@@ -1983,18 +2435,20 @@ export const PcbBoardInspector3D: React.FC<PcbBoardInspector3DProps> = React.mem
         </div>
       )}
 
-      {/* Minimal Top-Left Navigation Hint (desktop only; hidden on narrow/touch viewports) */}
-      <div
-        className={`hidden sm:block pointer-events-none absolute top-3 left-3 z-10 px-2.5 py-1 rounded-[3px] border text-[11px] font-mono ${
-          isLightStage
-            ? 'bg-white/95 border-slate-300 text-slate-700'
-            : 'bg-[#0E121B]/92 border-white/[0.10] text-slate-300'
-        }`}
-      >
-        {isAr
-          ? 'اسحب للتدوير 360° · عجلة الفأرة للتكبير · انقر خيارات الخلف لفحص نقاط اللحام والمسارات'
-          : 'Drag to orbit 360° · Scroll to zoom · Right-drag to pan · Flip Back to inspect solder fillets & B.Cu'}
-      </div>
+      {/* Minimal Top-Left Navigation Hint (desktop only; replaced by Continuity HUD when active) */}
+      {!(continuityMode || tracedNet) && (
+        <div
+          className={`hidden sm:block pointer-events-none absolute top-3 left-3 z-10 px-2.5 py-1 rounded-[3px] border text-[11px] font-mono ${
+            isLightStage
+              ? 'bg-white/95 border-slate-300 text-slate-700'
+              : 'bg-[#0E121B]/92 border-white/[0.10] text-slate-300'
+          }`}
+        >
+          {isAr
+            ? 'اسحب للتدوير 360° · عجلة الفأرة للتكبير · انقر خيارات الخلف لفحص نقاط اللحام والمسارات'
+            : 'Drag to orbit 360° · Scroll to zoom · Right-drag to pan · Flip Back to inspect solder fillets & B.Cu'}
+        </div>
+      )}
 
       {/* Unified Sleek Bottom-Center 3D Inspector Dock (No backdrop-blur over WebGL, touch-friendly on mobile) */}
       <div

@@ -12,6 +12,10 @@ import {
   Plus,
   Ruler,
   Scan,
+  Volume2,
+  VolumeX,
+  X,
+  Zap,
 } from 'lucide-react';
 import { CircuitState, DerivedSignals } from '../engine/circuitEngine';
 import {
@@ -19,7 +23,9 @@ import {
   BOARD_W_MM,
   MOUNTING_HOLES,
   PlacedComponent,
+  buildNetTable,
   buildPlacedComponents,
+  collectWorldPads,
   getLocalCourtyard,
   getLocalPads,
   routePcbGeometry,
@@ -32,6 +38,13 @@ import {
   getNetSignal,
   getResistorBands,
 } from '../utils/pcbProbeHelpers';
+import {
+  TracedNetState,
+  buildNetContinuityIndex,
+  formatContinuityPinChain,
+  pickNearestNetFeature,
+} from '../utils/continuityHelpers';
+import { playContinuityBeep } from '../utils/continuityAudio';
 import type { UiLocale } from '../utils/i18n';
 import type { ThemeMode } from '../utils/theme';
 
@@ -635,6 +648,12 @@ export const PcbCanvas: React.FC<PcbCanvasProps> = React.memo(({
   const [viewMode, setViewMode] = useState<'2d' | '3d'>('2d');
   const [probe, setProbe] = useState<ProbeInfo | null>(null);
   const [hoveredNet, setHoveredNet] = useState<string | null>(null);
+  const [hoveredPadKey, setHoveredPadKey] = useState<string | null>(null);
+  const [continuityMode, setContinuityMode] = useState<boolean>(false);
+  const [continuityBeep, setContinuityBeep] = useState<boolean>(true);
+  const [tracedNet, setTracedNet] = useState<TracedNetState | null>(null);
+  const [ncNotice, setNcNotice] = useState<string | null>(null);
+  const ncTimerRef = useRef<number | null>(null);
   const [rv1Hovered, setRv1Hovered] = useState<boolean>(false);
   const [internalShowLabels, setInternalShowLabels] = useState<boolean>(false);
   const [backdrop, setBackdrop] = useState<StageBackdrop>(() => (theme === 'light' ? 'blueprint' : 'slate'));
@@ -653,6 +672,7 @@ export const PcbCanvas: React.FC<PcbCanvasProps> = React.memo(({
   const zoomRef = useRef<number>(zoom);
   const panRef = useRef<{ x: number; y: number }>(pan);
   const animRafRef = useRef<number | null>(null);
+  const tapStartRef = useRef<{ pointerId: number; x: number; y: number; hadInteractive: boolean } | null>(null);
 
   zoomRef.current = zoom;
   panRef.current = pan;
@@ -668,6 +688,9 @@ export const PcbCanvas: React.FC<PcbCanvasProps> = React.memo(({
     return () => {
       if (animRafRef.current !== null) {
         window.cancelAnimationFrame(animRafRef.current);
+      }
+      if (ncTimerRef.current !== null) {
+        window.clearTimeout(ncTimerRef.current);
       }
     };
   }, []);
@@ -704,6 +727,59 @@ export const PcbCanvas: React.FC<PcbCanvasProps> = React.memo(({
   // Exact 180x125mm component placement & real 2-layer A* routed copper traces (cached once)
   const components = useMemo(() => buildPlacedComponents(), []);
   const routeGeom = useMemo(() => routePcbGeometry(), []);
+  const allPads = useMemo(() => {
+    const nets = buildNetTable(components);
+    return collectWorldPads(components, nets).filter((p) => !p.ref.startsWith('H'));
+  }, [components]);
+
+  const netContinuityIndex = useMemo(
+    () => buildNetContinuityIndex(allPads, routeGeom.segments, routeGeom.vias),
+    [allPads, routeGeom]
+  );
+
+  const handleSelectContinuityNet = useCallback(
+    (netName: string | null, sourcePin?: string) => {
+      if (ncTimerRef.current !== null) {
+        window.clearTimeout(ncTimerRef.current);
+        ncTimerRef.current = null;
+      }
+
+      if (!netName) {
+        setTracedNet(null);
+        setNcNotice(null);
+        return;
+      }
+
+      if (netName === '__NC__') {
+        setTracedNet(null);
+        setNcNotice(sourcePin ? `${sourcePin} · NC (Open Circuit)` : 'NC (Open Circuit)');
+        if (continuityBeep) playContinuityBeep('open');
+        ncTimerRef.current = window.setTimeout(() => {
+          setNcNotice(null);
+          ncTimerRef.current = null;
+        }, 2400);
+        return;
+      }
+
+      setNcNotice(null);
+      setTracedNet((prev) => {
+        // Clicking the exact same probed pin toggles the highlight off; clicking another pin on the same net confirms continuity with a beep
+        if (prev && prev.netName === netName && (!sourcePin || prev.sourcePin === sourcePin)) {
+          return null;
+        }
+        if (continuityBeep) {
+          playContinuityBeep(netName === 'VCC' || netName === 'GND' ? 'rail' : 'signal');
+        }
+        return { netName, sourcePin };
+      });
+    },
+    [continuityBeep]
+  );
+
+  const tracedNetInfo = useMemo(() => {
+    if (!tracedNet) return null;
+    return netContinuityIndex.get(tracedNet.netName) ?? null;
+  }, [tracedNet, netContinuityIndex]);
 
   // Group routed copper segments by layer + netName for silky-smooth SVG rendering & instant net probing
   const groupedTracks = useMemo(() => {
@@ -722,6 +798,8 @@ export const PcbCanvas: React.FC<PcbCanvasProps> = React.memo(({
     return {
       fcu: Array.from(fcu.entries()).map(([netName, data]) => ({ netName, ...data })),
       bcu: Array.from(bcu.entries()).map(([netName, data]) => ({ netName, ...data })),
+      fcuMap: fcu,
+      bcuMap: bcu,
     };
   }, [routeGeom]);
 
@@ -855,17 +933,26 @@ export const PcbCanvas: React.FC<PcbCanvasProps> = React.memo(({
     }
   }, []);
 
-  // Keyboard shortcut '0' to reset zoom / Fit Board (2D mode; 3D handles its own '0' reset)
+  // Keyboard shortcuts: '0' Fit Board, 'C' Continuity Mode, 'Escape' Clear Traced Net
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
       if (e.key === '0' && viewMode === '2d') {
         handleFitBoard();
+      } else if ((e.key === 'c' || e.key === 'C') && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        setContinuityMode((v) => !v);
+      } else if (e.key === 'Escape') {
+        if (tracedNet) {
+          setTracedNet(null);
+          setNcNotice(null);
+        } else if (continuityMode) {
+          setContinuityMode(false);
+        }
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [handleFitBoard, viewMode]);
+  }, [handleFitBoard, viewMode, tracedNet, continuityMode]);
 
   // Smooth wheel-zoom centered on cursor (0.85x to 5.0x)
   useEffect(() => {
@@ -952,6 +1039,8 @@ export const PcbCanvas: React.FC<PcbCanvasProps> = React.memo(({
   }, [viewMode]);
 
   const handleStagePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    const hadInteractive = Boolean((e.target as Element | null)?.closest('[data-pcb-interactive="true"]'));
+
     // Handle multi-touch pinch-to-zoom and zoom-aware one-finger pan without blocking page scroll at 1x
     if (e.pointerType === 'touch') {
       activeTouchesRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -959,6 +1048,7 @@ export const PcbCanvas: React.FC<PcbCanvasProps> = React.memo(({
       if (activeTouchesRef.current.size === 2) {
         cancelAnimation();
         panDragRef.current = null;
+        tapStartRef.current = null;
         setIsPanning(false);
         setIsMultiTouch(true);
         const pts = Array.from(activeTouchesRef.current.values());
@@ -981,7 +1071,13 @@ export const PcbCanvas: React.FC<PcbCanvasProps> = React.memo(({
       }
 
       if (activeTouchesRef.current.size === 1) {
-        if ((e.target as Element | null)?.closest('[data-pcb-interactive="true"]')) return;
+        tapStartRef.current = {
+          pointerId: e.pointerId,
+          x: e.clientX,
+          y: e.clientY,
+          hadInteractive,
+        };
+        if (!continuityMode && hadInteractive) return;
         // At 1x fit zoom, allow native vertical page scroll instead of trapping single-finger swipe
         if (zoomRef.current <= 1.02) return;
         cancelAnimation();
@@ -1005,8 +1101,16 @@ export const PcbCanvas: React.FC<PcbCanvasProps> = React.memo(({
     const isMiddle = e.button === 1;
     const isLeft = e.button === 0;
     if (!isMiddle && !isLeft) return;
-    // Never steal clicks from interactive PCB switches, pushbuttons, or trimmer RV1
-    if (isLeft && (e.target as Element | null)?.closest('[data-pcb-interactive="true"]')) return;
+    if (isLeft) {
+      tapStartRef.current = {
+        pointerId: e.pointerId,
+        x: e.clientX,
+        y: e.clientY,
+        hadInteractive,
+      };
+    }
+    // Never steal clicks from interactive PCB switches, pushbuttons, or trimmer RV1 (unless Continuity Mode is active)
+    if (isLeft && !continuityMode && hadInteractive) return;
     if (isMiddle) e.preventDefault();
     cancelAnimation();
     e.currentTarget.setPointerCapture(e.pointerId);
@@ -1087,6 +1191,10 @@ export const PcbCanvas: React.FC<PcbCanvasProps> = React.memo(({
   };
 
   const handleStagePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    const tapStart = tapStartRef.current;
+    const isSameTap = Boolean(tapStart && tapStart.pointerId === e.pointerId);
+    const tapMoved = isSameTap && tapStart ? Math.hypot(e.clientX - tapStart.x, e.clientY - tapStart.y) : 999;
+
     if (e.pointerType === 'touch') {
       activeTouchesRef.current.delete(e.pointerId);
       if (activeTouchesRef.current.size < 2) {
@@ -1102,6 +1210,39 @@ export const PcbCanvas: React.FC<PcbCanvasProps> = React.memo(({
       }
       panDragRef.current = null;
       setIsPanning(false);
+    }
+    if (isSameTap) {
+      tapStartRef.current = null;
+      // Non-drag click/tap on 2D PCB stage -> Click-to-Trace net continuity!
+      if (tapMoved <= 6 && (continuityMode || !tapStart?.hadInteractive)) {
+        const el = viewportRef.current;
+        if (el) {
+          const rect = el.getBoundingClientRect();
+          if (rect.width > 0 && rect.height > 0) {
+            const fx = (e.clientX - rect.left) / rect.width;
+            const fy = (e.clientY - rect.top) / rect.height;
+            const mmX = viewBoxGeom.vbX + fx * viewBoxGeom.vbW;
+            const mmY = viewBoxGeom.vbY + fy * viewBoxGeom.vbH;
+            const feat = pickNearestNetFeature(
+              mmX,
+              mmY,
+              allPads,
+              routeGeom.vias,
+              routeGeom.segments,
+              'F.Cu'
+            );
+            if (feat) {
+              if (feat.netName) {
+                handleSelectContinuityNet(feat.netName, feat.sourcePin);
+              } else if (feat.kind === 'pad' && continuityMode) {
+                handleSelectContinuityNet('__NC__', feat.sourcePin);
+              }
+            } else if (tracedNet) {
+              handleSelectContinuityNet(null);
+            }
+          }
+        }
+      }
     }
   };
 
@@ -1299,6 +1440,27 @@ export const PcbCanvas: React.FC<PcbCanvasProps> = React.memo(({
               </button>
             )}
 
+            {/* Click-to-Trace Net Continuity Mode Toggle [C] */}
+            <button
+              type="button"
+              onClick={() => setContinuityMode((v) => !v)}
+              aria-pressed={continuityMode}
+              title={
+                isAr
+                  ? 'وضع فحص الاستمرارية [C] — انقر أي طرف أو مسار لإضاءة الشبكة الكاملة مع صوت الفاحص'
+                  : 'Net Continuity Probe [C] — Click any pin, pad, via, or trace to illuminate full net across F.Cu & B.Cu'
+              }
+              className={`inline-flex items-center gap-1 h-7 sm:h-6 px-2 rounded-[2px] border font-mono text-[11px] transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                continuityMode || tracedNet
+                  ? 'bg-cyan-50 dark:bg-cyan-500/15 text-cyan-800 dark:text-cyan-300 border-cyan-500/60 dark:border-cyan-400/50 font-semibold'
+                  : 'bg-white dark:bg-[#0A0D14] text-slate-600 dark:text-slate-400 border-slate-300 dark:border-white/[0.08] hover:text-slate-900 dark:hover:text-slate-200'
+              }`}
+            >
+              <Zap className="w-3 h-3 shrink-0" />
+              <span className="sm:hidden">{isAr ? 'فحص' : 'Trace'}</span>
+              <span className="hidden sm:inline">{isAr ? 'توصيل' : 'Continuity'}</span>
+            </button>
+
             {/* Reference Designator Labels toggle [L] */}
             <button
               type="button"
@@ -1469,6 +1631,9 @@ export const PcbCanvas: React.FC<PcbCanvasProps> = React.memo(({
                 backdrop={backdrop}
                 locale={locale}
                 spotlightRefs={spotlightRefs}
+                continuityMode={continuityMode}
+                tracedNet={tracedNet}
+                onSelectContinuityNet={handleSelectContinuityNet}
                 isFullscreen={isFullscreen}
                 onToggleFullscreen={handleToggleFullscreen}
                 onProbeChange={setProbe}
@@ -1482,6 +1647,92 @@ export const PcbCanvas: React.FC<PcbCanvasProps> = React.memo(({
                 onChangeFreq={onChangeFreq}
               />
             </Suspense>
+
+            {/* Shared Floating Net Continuity HUD Overlay for 3D Inspector (solid surface, zero backdrop-blur over WebGL) */}
+            {(tracedNet || continuityMode || ncNotice) && (
+              <div
+                dir="ltr"
+                onPointerDown={(e) => e.stopPropagation()}
+                className={`absolute top-2.5 sm:top-3 left-2.5 sm:left-3 z-20 max-w-[calc(100%-20px)] sm:max-w-[540px] rounded-[3px] border px-2.5 py-1.5 font-mono text-[11px] select-none ${
+                  isLightStage
+                    ? 'bg-white/95 border-cyan-600/50 text-slate-800 shadow-[0_2px_10px_rgba(15,23,42,0.14)]'
+                    : 'bg-[#0C121C]/95 border-cyan-400/45 text-slate-100 shadow-[0_4px_16px_rgba(0,0,0,0.6)]'
+                }`}
+              >
+                {tracedNet && tracedNetInfo ? (
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <span className="inline-flex items-center gap-1.5 font-semibold text-cyan-600 dark:text-cyan-300 shrink-0">
+                      <Zap className="w-3 h-3 shrink-0" />
+                      <span>{tracedNet.netName}</span>
+                    </span>
+                    <span className="text-slate-400 dark:text-slate-600">·</span>
+                    <span className="text-amber-700 dark:text-amber-300 font-medium truncate max-w-[220px] sm:max-w-[290px]">
+                      {formatContinuityPinChain(tracedNetInfo, tracedNet.sourcePin, 5)}
+                    </span>
+                    <span className="hidden sm:inline text-slate-500 dark:text-slate-400 text-[10px]">
+                      ({tracedNetInfo.pads.length}p{tracedNetInfo.vias.length > 0 ? ` · ${tracedNetInfo.vias.length}v` : ''} · {tracedNetInfo.layerSummary})
+                    </span>
+                    <div className="flex items-center gap-1 ms-auto">
+                      <button
+                        type="button"
+                        onClick={() => setContinuityBeep((b) => !b)}
+                        title={continuityBeep ? 'Mute continuity beep' : 'Enable continuity beep'}
+                        className={`h-6 w-6 inline-flex items-center justify-center rounded-[2px] border transition-colors cursor-pointer ${
+                          continuityBeep
+                            ? 'border-cyan-500/40 text-cyan-600 dark:text-cyan-300 bg-cyan-500/10'
+                            : 'border-slate-300 dark:border-slate-700 text-slate-400'
+                        }`}
+                      >
+                        {continuityBeep ? <Volume2 className="w-3 h-3" /> : <VolumeX className="w-3 h-3" />}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleSelectContinuityNet(null)}
+                        title="Clear traced net [Esc]"
+                        className="h-6 w-6 inline-flex items-center justify-center rounded-[2px] border border-slate-300 dark:border-slate-700 text-slate-500 hover:text-slate-900 dark:hover:text-slate-100 cursor-pointer"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </div>
+                  </div>
+                ) : ncNotice ? (
+                  <div className="flex items-center gap-2 text-amber-700 dark:text-amber-300">
+                    <Zap className="w-3 h-3 shrink-0" />
+                    <span>{ncNotice}</span>
+                  </div>
+                ) : (
+                  <div className="flex items-center gap-2">
+                    <span className="inline-flex items-center gap-1 text-cyan-600 dark:text-cyan-300 font-semibold shrink-0">
+                      <Zap className="w-3 h-3" />
+                      <span>{isAr ? 'فحص التوصيل' : 'Continuity'}</span>
+                    </span>
+                    <span className="text-slate-600 dark:text-slate-300 truncate">
+                      {isAr ? 'انقر أي طرف أو مسار (الأمام أو الخلف)' : 'Click any IC pin, solder pad, via, or trace (Front/Back)'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setContinuityBeep((b) => !b)}
+                      title={continuityBeep ? 'Mute continuity beep' : 'Enable continuity beep'}
+                      className={`h-6 w-6 inline-flex items-center justify-center rounded-[2px] border shrink-0 cursor-pointer ${
+                        continuityBeep
+                          ? 'border-cyan-500/40 text-cyan-600 dark:text-cyan-300 bg-cyan-500/10'
+                          : 'border-slate-300 dark:border-slate-700 text-slate-400'
+                      }`}
+                    >
+                      {continuityBeep ? <Volume2 className="w-3 h-3" /> : <VolumeX className="w-3 h-3" />}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setContinuityMode(false)}
+                      title="Exit continuity mode [Esc]"
+                      className="h-6 w-6 inline-flex items-center justify-center rounded-[2px] border border-slate-300 dark:border-slate-700 text-slate-500 hover:text-slate-900 dark:hover:text-slate-100 shrink-0 cursor-pointer"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         ) : (
         <div
@@ -2034,7 +2285,9 @@ export const PcbCanvas: React.FC<PcbCanvasProps> = React.memo(({
               const stroke = getTrackColor(tr.netName, 'B.Cu');
               const sig = getNetSignal(tr.netName, state, signals);
               const isHovered = hoveredNet === tr.netName;
-              const isClk = showTraces && sig === 'CLK';
+              const isTraced = tracedNet?.netName === tr.netName;
+              const isDimmed = Boolean(tracedNet && !isTraced);
+              const isClk = showTraces && sig === 'CLK' && !isDimmed;
               return (
                 <g
                   key={`bcu-${tr.netName}`}
@@ -2055,9 +2308,9 @@ export const PcbCanvas: React.FC<PcbCanvasProps> = React.memo(({
                   <path d={tr.d} stroke="transparent" strokeWidth={1.3} />
                   <path
                     d={tr.d}
-                    stroke={isHovered ? '#F59E0B' : stroke}
-                    strokeWidth={isHovered ? tr.width + 0.22 : tr.width + 0.06}
-                    opacity={showTraces ? 0.62 : 0.48}
+                    stroke={isTraced ? '#38BDF8' : isHovered ? '#F59E0B' : stroke}
+                    strokeWidth={isTraced ? tr.width + 0.34 : isHovered ? tr.width + 0.22 : tr.width + 0.06}
+                    opacity={isDimmed ? 0.16 : isTraced ? 0.96 : showTraces ? 0.62 : 0.48}
                     className={isClk ? 'trace-clk-pulse' : undefined}
                   />
                 </g>
@@ -2069,8 +2322,10 @@ export const PcbCanvas: React.FC<PcbCanvasProps> = React.memo(({
               const stroke = getTrackColor(tr.netName, 'F.Cu');
               const sig = getNetSignal(tr.netName, state, signals);
               const isHovered = hoveredNet === tr.netName;
-              const isClk = showTraces && sig === 'CLK';
-              const isHigh = showTraces && sig === 'HIGH';
+              const isTraced = tracedNet?.netName === tr.netName;
+              const isDimmed = Boolean(tracedNet && !isTraced);
+              const isClk = showTraces && sig === 'CLK' && !isDimmed;
+              const isHigh = showTraces && sig === 'HIGH' && !isDimmed;
               return (
                 <g
                   key={`fcu-${tr.netName}`}
@@ -2091,13 +2346,14 @@ export const PcbCanvas: React.FC<PcbCanvasProps> = React.memo(({
                   <path d={tr.d} stroke="transparent" strokeWidth={1.4} />
                   <path
                     d={tr.d}
-                    stroke={isHovered ? '#F59E0B' : stroke}
-                    strokeWidth={isHovered ? tr.width + 0.25 : tr.width + 0.14}
-                    filter={isHovered || isHigh || isClk ? 'url(#traceGlow)' : undefined}
+                    stroke={isTraced ? '#22D3EE' : isHovered ? '#F59E0B' : stroke}
+                    strokeWidth={isTraced ? tr.width + 0.38 : isHovered ? tr.width + 0.25 : tr.width + 0.14}
+                    opacity={isDimmed ? 0.18 : 1}
+                    filter={isTraced || isHovered || isHigh || isClk ? 'url(#traceGlow)' : undefined}
                     className={isClk ? 'trace-clk-pulse' : undefined}
                   />
                   {/* Subtle top-copper ridge glint in realistic solder-mask mode */}
-                  {!showTraces && !isHovered && (
+                  {!showTraces && !isHovered && !tracedNet && (
                     <path d={tr.d} stroke="#3B6E43" strokeWidth={Math.max(0.12, tr.width * 0.48)} opacity={0.8} />
                   )}
                 </g>
@@ -2110,7 +2366,11 @@ export const PcbCanvas: React.FC<PcbCanvasProps> = React.memo(({
           <StaticViasAndPadsLayer vias={routeGeom.vias} components={components} />
 
           {/* ==================== 85 PHOTOREALISTIC THT COMPONENTS ==================== */}
-          <g>
+          <g
+            opacity={tracedNet ? 0.62 : 1}
+            pointerEvents={continuityMode ? 'none' : undefined}
+            style={{ transition: 'opacity 140ms ease' }}
+          >
             {components.map((comp) => {
               const probeInfo = getComponentDetail(comp, state, signals);
 
@@ -2500,7 +2760,276 @@ export const PcbCanvas: React.FC<PcbCanvasProps> = React.memo(({
                 })}
             </g>
           )}
+
+          {/* ==================== 2D NET CONTINUITY X-RAY HIGHLIGHT LAYER (F.Cu + B.Cu + VIAS + PADS) ==================== */}
+          {tracedNet && tracedNetInfo && (
+            <g pointerEvents="none" strokeLinecap="round" strokeLinejoin="round" fill="none">
+              {/* Continuous B.Cu GND plane perimeter glow when tracing GND */}
+              {tracedNet.netName === 'GND' && (
+                <rect
+                  x={1.5}
+                  y={1.5}
+                  width={BOARD_W_MM - 3}
+                  height={BOARD_H_MM - 3}
+                  rx={0.5}
+                  fill="rgba(56, 189, 248, 0.08)"
+                  stroke="#38BDF8"
+                  strokeWidth={0.45}
+                  strokeDasharray="2.4 1.2"
+                />
+              )}
+
+              {/* Bottom Layer (B.Cu) illuminated X-ray path (dashed luminous blue-cyan) */}
+              {(() => {
+                const bcuTrack = groupedTracks.bcuMap.get(tracedNet.netName);
+                if (!bcuTrack) return null;
+                return (
+                  <g>
+                    <path
+                      d={bcuTrack.d}
+                      stroke="#38BDF8"
+                      strokeWidth={bcuTrack.width + 0.9}
+                      opacity={0.42}
+                      filter="url(#traceGlow)"
+                    />
+                    <path
+                      d={bcuTrack.d}
+                      stroke="#93C5FD"
+                      strokeWidth={bcuTrack.width + 0.25}
+                      strokeDasharray="1.8 0.95"
+                      opacity={0.95}
+                    />
+                  </g>
+                );
+              })()}
+
+              {/* Top Layer (F.Cu) illuminated path (solid electric cyan with bright core) */}
+              {(() => {
+                const fcuTrack = groupedTracks.fcuMap.get(tracedNet.netName);
+                if (!fcuTrack) return null;
+                return (
+                  <g>
+                    <path
+                      d={fcuTrack.d}
+                      stroke="#06B6D4"
+                      strokeWidth={fcuTrack.width + 1.0}
+                      opacity={0.52}
+                      filter="url(#traceGlow)"
+                    />
+                    <path
+                      d={fcuTrack.d}
+                      stroke="#22D3EE"
+                      strokeWidth={fcuTrack.width + 0.34}
+                      opacity={0.98}
+                    />
+                    <path
+                      d={fcuTrack.d}
+                      stroke="#ECFEFF"
+                      strokeWidth={Math.max(0.18, fcuTrack.width * 0.45)}
+                      opacity={0.92}
+                    />
+                  </g>
+                );
+              })()}
+
+              {/* Highlighted Plated Vias connecting F.Cu <-> B.Cu */}
+              {tracedNetInfo.vias.map((via, idx) => (
+                <g key={`c-via-${idx}`}>
+                  <circle cx={via.x} cy={via.y} r={1.05} fill="rgba(34, 211, 238, 0.28)" stroke="#67E8F9" strokeWidth={0.28} />
+                  <circle cx={via.x} cy={via.y} r={0.48} fill="#ECFEFF" stroke="#0891B2" strokeWidth={0.14} />
+                </g>
+              ))}
+
+              {/* Connected THT Pin Pads & Pin Endpoint Callout Badges */}
+              {tracedNetInfo.pads.map((pad, idx) => {
+                const pinKey = `${pad.ref}:${pad.pin}`;
+                const isSource = tracedNet.sourcePin === pinKey;
+                const ringR = Math.max(1.15, pad.size * 0.68);
+                const showCallout =
+                  isSource ||
+                  tracedNetInfo.pads.length <= 10 ||
+                  idx < 4;
+                const tagW = Math.max(6.8, pinKey.length * 1.45 + 2.0);
+                const tagY = pad.y > 10 ? pad.y - ringR - 2.3 : pad.y + ringR + 2.6;
+                return (
+                  <g key={`c-pad-${pinKey}`}>
+                    <circle
+                      cx={pad.x}
+                      cy={pad.y}
+                      r={ringR + 0.55}
+                      fill={isSource ? 'rgba(251, 191, 36, 0.24)' : 'rgba(34, 211, 238, 0.22)'}
+                      stroke={isSource ? '#FBBF24' : '#22D3EE'}
+                      strokeWidth={isSource ? 0.38 : 0.3}
+                      filter="url(#traceGlow)"
+                    />
+                    <circle
+                      cx={pad.x}
+                      cy={pad.y}
+                      r={Math.max(0.65, pad.size * 0.42)}
+                      fill={isSource ? '#FEF08A' : '#ECFEFF'}
+                      stroke={isSource ? '#D97706' : '#0891B2'}
+                      strokeWidth={0.18}
+                    />
+                    {showCallout && (
+                      <g transform={`translate(${pad.x}, ${tagY})`}>
+                        <rect
+                          x={-tagW / 2}
+                          y={-1.45}
+                          width={tagW}
+                          height={2.35}
+                          rx={0.4}
+                          fill="#090D16"
+                          stroke={isSource ? '#FBBF24' : '#22D3EE'}
+                          strokeWidth={0.24}
+                        />
+                        <text
+                          x={0}
+                          y={0.22}
+                          textAnchor="middle"
+                          fill={isSource ? '#FDE68A' : '#CFFAFE'}
+                          fontSize={1.45}
+                          fontFamily="IBM Plex Mono, monospace"
+                          fontWeight={700}
+                        >
+                          {pinKey}
+                        </text>
+                      </g>
+                    )}
+                  </g>
+                );
+              })}
+            </g>
+          )}
+
+          {/* ==================== 2D CONTINUITY PROBE PAD HIT LAYER (ACTIVE IN CONTINUITY MODE) ==================== */}
+          {continuityMode && (
+            <g>
+              {allPads.map((pad) => {
+                const pinKey = `${pad.ref}:${pad.pin}`;
+                const isHov = hoveredPadKey === pinKey;
+                const isTracedPad = Boolean(tracedNet && pad.net === tracedNet.netName);
+                const r = Math.max(0.95, pad.size * 0.56);
+                return (
+                  <g
+                    key={`probe-pad-${pinKey}`}
+                    className="cursor-crosshair"
+                    onMouseEnter={() => {
+                      setHoveredPadKey(pinKey);
+                      const sig = pad.net ? getNetSignal(pad.net, state, signals) : 'OFF';
+                      setProbe({
+                        net: `${pinKey} (${pad.net || 'NC'})`,
+                        signal: sig,
+                        detail: pad.net
+                          ? `Click to trace net · ${getNetDetail(pad.net, state)}`
+                          : 'Unconnected (NC) pin · Click to verify open circuit',
+                      });
+                    }}
+                    onMouseLeave={() => {
+                      setHoveredPadKey(null);
+                      setProbe(null);
+                    }}
+                  >
+                    <circle cx={pad.x} cy={pad.y} r={Math.min(1.24, Math.max(1.05, r))} fill="transparent" />
+                    <circle
+                      cx={pad.x}
+                      cy={pad.y}
+                      r={isHov ? r + 0.35 : r * 0.85}
+                      fill={isHov ? 'rgba(251, 191, 36, 0.25)' : 'rgba(34, 211, 238, 0.08)'}
+                      stroke={isHov ? '#FBBF24' : isTracedPad ? '#22D3EE' : 'rgba(103, 232, 249, 0.42)'}
+                      strokeWidth={isHov ? 0.34 : 0.16}
+                    />
+                  </g>
+                );
+              })}
+            </g>
+          )}
             </svg>
+
+            {/* Floating Top-Left Net Continuity HUD (2D Mode) */}
+            {(tracedNet || continuityMode || ncNotice) && (
+              <div
+                dir="ltr"
+                onPointerDown={(e) => e.stopPropagation()}
+                className={`absolute top-2 sm:top-3 left-2 sm:left-3 z-20 max-w-[calc(100%-16px)] sm:max-w-[540px] rounded-[3px] border px-2.5 py-1.5 font-mono text-[11px] backdrop-blur-sm select-none ${
+                  isLightStage
+                    ? 'bg-white/94 border-cyan-600/50 text-slate-800 shadow-[0_2px_10px_rgba(15,23,42,0.14)]'
+                    : 'bg-[#0C121C]/94 border-cyan-400/45 text-slate-100 shadow-[0_4px_16px_rgba(0,0,0,0.55)]'
+                }`}
+              >
+                {tracedNet && tracedNetInfo ? (
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <span className="inline-flex items-center gap-1.5 font-semibold text-cyan-600 dark:text-cyan-300 shrink-0">
+                      <Zap className="w-3 h-3 shrink-0" />
+                      <span>{tracedNet.netName}</span>
+                    </span>
+                    <span className="text-slate-400 dark:text-slate-600">·</span>
+                    <span className="text-amber-700 dark:text-amber-300 font-medium truncate max-w-[210px] sm:max-w-[290px]">
+                      {formatContinuityPinChain(tracedNetInfo, tracedNet.sourcePin, 5)}
+                    </span>
+                    <span className="hidden sm:inline text-slate-500 dark:text-slate-400 text-[10px]">
+                      ({tracedNetInfo.pads.length}p{tracedNetInfo.vias.length > 0 ? ` · ${tracedNetInfo.vias.length}v` : ''} · {tracedNetInfo.layerSummary})
+                    </span>
+                    <div className="flex items-center gap-1 ms-auto">
+                      <button
+                        type="button"
+                        onClick={() => setContinuityBeep((b) => !b)}
+                        title={continuityBeep ? 'Mute continuity beep' : 'Enable continuity beep'}
+                        className={`h-6 w-6 inline-flex items-center justify-center rounded-[2px] border transition-colors cursor-pointer ${
+                          continuityBeep
+                            ? 'border-cyan-500/40 text-cyan-600 dark:text-cyan-300 bg-cyan-500/10'
+                            : 'border-slate-300 dark:border-slate-700 text-slate-400'
+                        }`}
+                      >
+                        {continuityBeep ? <Volume2 className="w-3 h-3" /> : <VolumeX className="w-3 h-3" />}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleSelectContinuityNet(null)}
+                        title="Clear traced net [Esc]"
+                        className="h-6 w-6 inline-flex items-center justify-center rounded-[2px] border border-slate-300 dark:border-slate-700 text-slate-500 hover:text-slate-900 dark:hover:text-slate-100 cursor-pointer"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </div>
+                  </div>
+                ) : ncNotice ? (
+                  <div className="flex items-center gap-2 text-amber-700 dark:text-amber-300">
+                    <Zap className="w-3 h-3 shrink-0" />
+                    <span>{ncNotice}</span>
+                  </div>
+                ) : (
+                  <div className="flex items-center gap-2">
+                    <span className="inline-flex items-center gap-1 text-cyan-600 dark:text-cyan-300 font-semibold shrink-0">
+                      <Zap className="w-3 h-3" />
+                      <span>{isAr ? 'فحص التوصيل' : 'Continuity'}</span>
+                    </span>
+                    <span className="text-slate-600 dark:text-slate-300 truncate">
+                      {isAr ? 'انقر أي طرف شريحة أو مسار لإضاءة الشبكة الكاملة' : 'Click any IC pin, pad, via, or trace to illuminate its net'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setContinuityBeep((b) => !b)}
+                      title={continuityBeep ? 'Mute continuity beep' : 'Enable continuity beep'}
+                      className={`h-6 w-6 inline-flex items-center justify-center rounded-[2px] border shrink-0 cursor-pointer ${
+                        continuityBeep
+                          ? 'border-cyan-500/40 text-cyan-600 dark:text-cyan-300 bg-cyan-500/10'
+                          : 'border-slate-300 dark:border-slate-700 text-slate-400'
+                      }`}
+                    >
+                      {continuityBeep ? <Volume2 className="w-3 h-3" /> : <VolumeX className="w-3 h-3" />}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setContinuityMode(false)}
+                      title="Exit continuity mode [Esc]"
+                      className="h-6 w-6 inline-flex items-center justify-center rounded-[2px] border border-slate-300 dark:border-slate-700 text-slate-500 hover:text-slate-900 dark:hover:text-slate-100 shrink-0 cursor-pointer"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* Floating Bottom-Right Machined CAD Micro-Toolbar (-, 100%, +, Fit [0], Fullscreen) */}
             <div
