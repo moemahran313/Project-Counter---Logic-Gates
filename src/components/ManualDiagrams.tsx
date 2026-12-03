@@ -567,7 +567,7 @@ export const TimingAndDebounceDiagram: React.FC<TimingAndDebounceDiagramProps> =
 interface DipPinDef {
   pin: number;
   name: string;
-  role?: 'pwr' | 'gnd' | 'clk' | 'ctrl' | 'data';
+  role?: 'pwr' | 'gnd' | 'clk' | 'ctrl' | 'data' | 'unused';
 }
 
 interface DipSpec {
@@ -576,8 +576,13 @@ interface DipSpec {
   designators: string;
   pkg: string;
   titleEn: string;
+  titleAr: string;
+  kind?: 'dip' | 'seg7_5161as';
   leftPins: DipPinDef[];
-  rightPins: DipPinDef[]; // top-to-bottom visually on right side (16 down to 9, or 8 down to 5)
+  rightPins: DipPinDef[]; // top-to-bottom visually on right side (16 down to 9, 14 down to 8, or 8 down to 5)
+  notesEn: Array<{ label: string; value: string }>;
+  notesAr: Array<{ label: string; value: string }>;
+  printSummary: string;
 }
 
 const DIP_SPECS: DipSpec[] = [
@@ -587,8 +592,9 @@ const DIP_SPECS: DipSpec[] = [
     designators: 'U4, U5, U6',
     pkg: 'DIP-16',
     titleEn: 'Presettable Synchronous BCD Up/Down Counter',
+    titleAr: 'عدّاد عشري متزامن تصاعدي/تنازلي قابل للتحميل',
     leftPins: [
-      { pin: 1, name: 'P1 (0)', role: 'data' },
+      { pin: 1, name: 'P1 (GND)', role: 'data' },
       { pin: 2, name: 'Q1', role: 'data' },
       { pin: 3, name: 'Q0', role: 'data' },
       { pin: 4, name: 'CPD ↓', role: 'clk' },
@@ -599,14 +605,25 @@ const DIP_SPECS: DipSpec[] = [
     ],
     rightPins: [
       { pin: 16, name: 'VCC (+5V)', role: 'pwr' },
-      { pin: 15, name: 'P0 (U6=1)', role: 'data' },
+      { pin: 15, name: 'P0 (U6=5V)', role: 'data' },
       { pin: 14, name: 'MR (RST)', role: 'ctrl' },
       { pin: 13, name: '/TCD', role: 'clk' },
       { pin: 12, name: '/TCU', role: 'clk' },
       { pin: 11, name: '/PL (LOAD)', role: 'ctrl' },
-      { pin: 10, name: 'P2 (0)', role: 'data' },
-      { pin: 9, name: 'P3 (0)', role: 'data' },
+      { pin: 10, name: 'P2 (GND)', role: 'data' },
+      { pin: 9, name: 'P3 (GND)', role: 'data' },
     ],
+    notesEn: [
+      { label: 'Clock Rule', value: 'Idle unused clock HIGH (+5V)' },
+      { label: 'Preset 100', value: 'U6.P0 = 5V; all other P = GND' },
+      { label: 'Cascade', value: 'Pin 12 /TCU → Pin 5 CPU; Pin 13 /TCD → Pin 4 CPD' },
+    ],
+    notesAr: [
+      { label: 'قاعدة الساعة', value: 'إبقاء مدخل الساعة غير النشط مرتفعاً (+5V)' },
+      { label: 'تحميل 100', value: 'U6.P0 = 5V وباقي مداخل P موصلة بالأرضي' },
+      { label: 'التسلسل', value: 'طرف 12 (/TCU) → طرف 5 وطرف 13 (/TCD) → طرف 4' },
+    ],
+    printSummary: 'Idle clock HIGH · U6.P0=5V',
   },
   {
     id: '74hc4511',
@@ -614,6 +631,7 @@ const DIP_SPECS: DipSpec[] = [
     designators: 'U10, U11, U12',
     pkg: 'DIP-16',
     titleEn: 'BCD-to-7-Segment Latch/Decoder/Driver',
+    titleAr: 'مفكك شيفرة BCD إلى شاشة 7 مقاطع',
     leftPins: [
       { pin: 1, name: 'B (Q1)', role: 'data' },
       { pin: 2, name: 'C (Q2)', role: 'data' },
@@ -634,6 +652,39 @@ const DIP_SPECS: DipSpec[] = [
       { pin: 10, name: 'Seg d', role: 'data' },
       { pin: 9, name: 'Seg e', role: 'data' },
     ],
+    notesEn: [
+      { label: 'Latch Control', value: 'LE = GND (Transparent), /LT = /BI = +5V' },
+      { label: 'Output Drive', value: '330 Ω series resistors (R9–R29) → 5161AS CC' },
+      { label: 'Current Limit', value: '~8.8 mA/seg (well within ±25 mA/pin rating)' },
+    ],
+    notesAr: [
+      { label: 'وضع التشغيل', value: 'LE = GND (شفاف مباشر)، /LT = /BI = +5V' },
+      { label: 'قيادة المقاطع', value: 'مقاومات 330 Ω (R9–R29) نحو شاشات 5161AS' },
+      { label: 'تيار المقطع', value: '~8.8 mA لكل مقطع (ضمن حدود ±25 mA)' },
+    ],
+    printSummary: 'LE=GND · /LT=/BI=5V · 330Ω',
+  },
+  {
+    id: '5161as',
+    part: '5161AS',
+    designators: 'DS1, DS2, DS3',
+    pkg: '10-Pin CC',
+    kind: 'seg7_5161as',
+    titleEn: '0.56" Common-Cathode 7-Segment LED Display',
+    titleAr: 'شاشة 7 مقاطع ذات كاثود مشترك (10 أطراف علوية وسفلية)',
+    leftPins: [],
+    rightPins: [],
+    notesEn: [
+      { label: 'Pin Layout', value: 'Top row L→R: 10(g), 9(f), 8(GND), 7(a), 6(b) · Bottom L→R: 1(e), 2(d), 3(GND), 4(c), 5(DP NC)' },
+      { label: 'Common Cathode', value: 'Both Pin 3 & Pin 8 tie directly to GND plane (do NOT use 5161BS common-anode!)' },
+      { label: 'Decimal Point', value: 'Pin 5 (DP) left open (NC) for integer 000–100 display' },
+    ],
+    notesAr: [
+      { label: 'توزيع الأطراف', value: 'الصف العلوي (يسار→يمين): 10(g)، 9(f)، 8(GND)، 7(a)، 6(b) · السفلي: 1(e)، 2(d)، 3(GND)، 4(c)، 5(DP)' },
+      { label: 'كاثود مشترك', value: 'الطرفان 3 و8 موصلان بالأرضي GND (يُمنع استبدالها بـ 5161BS أنود مشترك)' },
+      { label: 'النقطة العشرية', value: 'الطرف 5 (DP) غير موصل (NC) لعرض الأعداد الصحيحة 000–100' },
+    ],
+    printSummary: 'Pins 3 & 8 = GND (CC) · Pin 5 DP = NC',
   },
   {
     id: 'ne555',
@@ -641,11 +692,12 @@ const DIP_SPECS: DipSpec[] = [
     designators: 'U1',
     pkg: 'DIP-8',
     titleEn: 'Astable Precision RC Clock Oscillator',
+    titleAr: 'مؤقت NE555P في وضع التذبذب المستمر (Astable)',
     leftPins: [
       { pin: 1, name: 'GND', role: 'gnd' },
       { pin: 2, name: 'TRIG (C3)', role: 'clk' },
       { pin: 3, name: 'OUT (CLK)', role: 'clk' },
-      { pin: 4, name: 'RST (5V)', role: 'ctrl' },
+      { pin: 4, name: 'RST (+5V)', role: 'ctrl' },
     ],
     rightPins: [
       { pin: 8, name: 'VCC (+5V)', role: 'pwr' },
@@ -653,8 +705,426 @@ const DIP_SPECS: DipSpec[] = [
       { pin: 6, name: 'THRES (C3)', role: 'clk' },
       { pin: 5, name: 'CV (C4)', role: 'data' },
     ],
+    notesEn: [
+      { label: 'Sweep Network', value: 'R2 = R3 = 3.3 kΩ, RV1 = 0–100 kΩ, C3 = 15 µF' },
+      { label: 'Control Voltage', value: 'C4 = 10 nF ceramic on Pin 5 CV (~3.33 V)' },
+      { label: 'Output Bus', value: 'Pin 3 drives CLK_AUTO → U3 Pin 3 (1B)' },
+    ],
+    notesAr: [
+      { label: 'شبكة التردد', value: 'R2 = R3 = 3.3 kΩ وRV1 = 0–100 kΩ وC3 = 15 µF' },
+      { label: 'عزل جهد التحكم', value: 'C4 = 10 nF على الطرف 5 لمنع تشويش التغذية' },
+      { label: 'خرج الساعة', value: 'الطرف 3 يُغذّي خط CLK_AUTO نحو U3 طرف 3' },
+    ],
+    printSummary: 'C3=15µF · C4=10nF · 0.46–9.7Hz',
+  },
+  {
+    id: '74hc14',
+    part: '74HC14N',
+    designators: 'U2',
+    pkg: 'DIP-14',
+    titleEn: 'Hex Inverting Schmitt Trigger (Debounce, POR & Pulse Stretch)',
+    titleAr: 'سداسي عواكس شميت لإزالة الارتداد وتصفير التشغيل وتمديد النبضات',
+    leftPins: [
+      { pin: 1, name: '1A (CLK_F)', role: 'clk' },
+      { pin: 2, name: '1Y (CLK_M)', role: 'clk' },
+      { pin: 3, name: '2A (RST_F)', role: 'ctrl' },
+      { pin: 4, name: '2Y (RST_P)', role: 'ctrl' },
+      { pin: 5, name: '3A (STR_MR)', role: 'ctrl' },
+      { pin: 6, name: '3Y (/MR_A)', role: 'ctrl' },
+      { pin: 7, name: 'GND', role: 'gnd' },
+    ],
+    rightPins: [
+      { pin: 14, name: 'VCC (+5V)', role: 'pwr' },
+      { pin: 13, name: '6A (GND)*', role: 'unused' },
+      { pin: 12, name: '6Y (NC)*', role: 'unused' },
+      { pin: 11, name: '5A (STR_PL)', role: 'ctrl' },
+      { pin: 10, name: '5Y (/PL)', role: 'ctrl' },
+      { pin: 9, name: '4A (/MR_A)', role: 'ctrl' },
+      { pin: 8, name: '4Y (MR_A)', role: 'ctrl' },
+    ],
+    notesEn: [
+      { label: 'Active Gates (5/6)', value: 'U2A debounces BTN_CLK; U2B shapes POR/BTN_RST; U2C–D double-invert STR_MR_RC; U2E generates /PL_ALL' },
+      { label: 'Hysteresis', value: 'V_T+ ≈ 3.15 V, V_T- ≈ 1.60 V (ΔV ≈ 1.55 V deadband)' },
+      { label: 'Unused Tie-Off*', value: 'Pin 13 (6A) tied to GND; Pin 12 (6Y) left open (NC)' },
+    ],
+    notesAr: [
+      { label: 'البوابات النشطة (5/6)', value: 'U2A للزر اليدوي، U2B لتصفير POR، U2C–D لمُطيل MR، U2E لمُطيل /PL_ALL' },
+      { label: 'فجوة الهسترة', value: 'V_T+ ≈ 3.15 V وV_T- ≈ 1.60 V (فجوة 1.55 V)' },
+      { label: 'ربط الطرف غير المستخدم*', value: 'الطرف 13 (6A) موصل بـ GND والطرف 12 (6Y) مفتوح NC' },
+    ],
+    printSummary: '5/6 used · Pin 13→GND, Pin 12=NC',
+  },
+  {
+    id: '74hc157',
+    part: '74HC157N',
+    designators: 'U3',
+    pkg: 'DIP-16',
+    titleEn: 'Quad 2-to-1 Line Clock Mode Multiplexer',
+    titleAr: 'موزّع رقمي رباعي 2 إلى 1 لاختيار وضع الساعة (آلي/يدوي)',
+    leftPins: [
+      { pin: 1, name: 'SEL (SW2)', role: 'ctrl' },
+      { pin: 2, name: '1A (MAN)', role: 'clk' },
+      { pin: 3, name: '1B (AUTO)', role: 'clk' },
+      { pin: 4, name: '1Y (CLK)', role: 'clk' },
+      { pin: 5, name: '2A (GND)*', role: 'unused' },
+      { pin: 6, name: '2B (GND)*', role: 'unused' },
+      { pin: 7, name: '2Y (NC)*', role: 'unused' },
+      { pin: 8, name: 'GND', role: 'gnd' },
+    ],
+    rightPins: [
+      { pin: 16, name: 'VCC (+5V)', role: 'pwr' },
+      { pin: 15, name: '/G (GND)', role: 'ctrl' },
+      { pin: 14, name: '4A (GND)*', role: 'unused' },
+      { pin: 13, name: '4B (GND)*', role: 'unused' },
+      { pin: 12, name: '4Y (NC)*', role: 'unused' },
+      { pin: 11, name: '3A (GND)*', role: 'unused' },
+      { pin: 10, name: '3B (GND)*', role: 'unused' },
+      { pin: 9, name: '3Y (NC)*', role: 'unused' },
+    ],
+    notesEn: [
+      { label: 'Active Channel (1/4)', value: 'SEL=HIGH selects 1B (NE555P CLK_AUTO); SEL=LOW selects 1A (U2A CLK_MANUAL) → 1Y (CLK_MAIN)' },
+      { label: 'Output Enable', value: 'Pin 15 (/G Strobe) hardwired to GND (always enabled)' },
+      { label: 'Unused Tie-Off*', value: 'Pins 5, 6, 10, 11, 13, 14 tied to GND; outputs 7, 9, 12 left NC' },
+    ],
+    notesAr: [
+      { label: 'القناة النشطة (1/4)', value: 'SEL=1 يختار 1B (آلي) وSEL=0 يختار 1A (يدوي) نحو المخرج 1Y (CLK_MAIN)' },
+      { label: 'تمكين المخرج', value: 'الطرف 15 (/G) موصل دائماً بالأرضي GND' },
+      { label: 'ربط غير المستخدم*', value: 'الأطراف 5، 6، 10، 11، 13، 14 إلى GND والمخارج 7، 9، 12 مفتوحة NC' },
+    ],
+    printSummary: 'Ch.1 active · Pins 5,6,10,11,13,14→GND',
+  },
+  {
+    id: '74hc08',
+    part: '74HC08N',
+    designators: 'U7',
+    pkg: 'DIP-14',
+    titleEn: 'Quad 2-Input AND Gate (Direction Gating & 101 Detector)',
+    titleAr: 'رباعي بوابات AND (توجيه الساعة وكشف الحالة اللحظية 101)',
+    leftPins: [
+      { pin: 1, name: '1A (CLK)', role: 'clk' },
+      { pin: 2, name: '1B (DIR)', role: 'ctrl' },
+      { pin: 3, name: '1Y (UP_R)', role: 'clk' },
+      { pin: 4, name: '2A (CLK)', role: 'clk' },
+      { pin: 5, name: '2B (/DIR)', role: 'ctrl' },
+      { pin: 6, name: '2Y (DN_R)', role: 'clk' },
+      { pin: 7, name: 'GND', role: 'gnd' },
+    ],
+    rightPins: [
+      { pin: 14, name: 'VCC (+5V)', role: 'pwr' },
+      { pin: 13, name: '4B (U_Q0)', role: 'data' },
+      { pin: 12, name: '4A (H_IS_1)', role: 'data' },
+      { pin: 11, name: '4Y (OVER)', role: 'ctrl' },
+      { pin: 10, name: '3B (/H_Q3)', role: 'ctrl' },
+      { pin: 9, name: '3A (H_Q0)', role: 'data' },
+      { pin: 8, name: '3Y (H_IS_1)', role: 'data' },
+    ],
+    notesEn: [
+      { label: 'Utilization (4/4)', value: '100% utilized — zero unused gates on U7' },
+      { label: 'Clock Gating', value: 'U7A (1Y = CLK·DIR) and U7B (2Y = CLK·/DIR) feed U8B/C to form idle-HIGH NAND gates' },
+      { label: '101 Rollover', value: 'U7C computes H_IS_1 = H_Q0·/H_Q3; U7D outputs OVER_100 = H_IS_1·U_Q0' },
+    ],
+    notesAr: [
+      { label: 'الاستغلال (4/4)', value: 'جميع البوابات الأربع مستخدمة بالكامل دون أطراف فارغة' },
+      { label: 'توجيه الساعة', value: 'U7A وU7B مع عواكس U8B/C تشكّل بوابات NAND لخطوط CPU_IN وCPD_IN' },
+      { label: 'كشف 101', value: 'U7C تحسب H_Q0·/H_Q3 ثم U7D تُخرج OVER_100 = H_IS_1·U_Q0' },
+    ],
+    printSummary: '4/4 used (100%) · Dir + OVER_100',
+  },
+  {
+    id: '74hc04',
+    part: '74HC04N',
+    designators: 'U8',
+    pkg: 'DIP-14',
+    titleEn: 'Hex Inverter (Idle-HIGH Clocks & /H_Q3 Interlock)',
+    titleAr: 'سداسي عواكس منطقية (خطوط الساعة الخاملة HIGH وقفل /H_Q3)',
+    leftPins: [
+      { pin: 1, name: '1A (DIR)', role: 'ctrl' },
+      { pin: 2, name: '1Y (/DIR)', role: 'ctrl' },
+      { pin: 3, name: '2A (UP_R)', role: 'clk' },
+      { pin: 4, name: '2Y (CPU)', role: 'clk' },
+      { pin: 5, name: '3A (DN_R)', role: 'clk' },
+      { pin: 6, name: '3Y (CPD)', role: 'clk' },
+      { pin: 7, name: 'GND', role: 'gnd' },
+    ],
+    rightPins: [
+      { pin: 14, name: 'VCC (+5V)', role: 'pwr' },
+      { pin: 13, name: '6A (GND)*', role: 'unused' },
+      { pin: 12, name: '6Y (NC)*', role: 'unused' },
+      { pin: 11, name: '5A (GND)*', role: 'unused' },
+      { pin: 10, name: '5Y (NC)*', role: 'unused' },
+      { pin: 9, name: '4A (H_Q3)', role: 'data' },
+      { pin: 8, name: '4Y (/H_Q3)', role: 'ctrl' },
+    ],
+    notesEn: [
+      { label: 'Active Gates (4/6)', value: 'U8A inverts SW3 DIR_SEL; U8B/C produce idle-HIGH CPU_IN/CPD_IN; U8D generates /H_Q3 lockout' },
+      { label: 'Mandatory Lockout', value: 'U8D blocks OVER_100 during transient 999 (H_Q3=1) so /PL_ALL wins cleanly' },
+      { label: 'Unused Tie-Off*', value: 'Pins 11 (5A) & 13 (6A) tied to GND; Pins 10 (5Y) & 12 (6Y) left NC' },
+    ],
+    notesAr: [
+      { label: 'البوابات النشطة (4/6)', value: 'U8A لعكس الاتجاه، U8B/C لخطوط CPU_IN وCPD_IN، وU8D لقفل /H_Q3' },
+      { label: 'قفل 999 الحتمي', value: 'تمنع U8D التصفير الخاطئ عند 999 ليُحمّل /PL_ALL القيمة 100 بأمان' },
+      { label: 'ربط غير المستخدم*', value: 'الطرفان 11 و13 موصلان بـ GND والمخرجان 10 و12 مفتوحان NC' },
+    ],
+    printSummary: '4/6 used · Pins 11,13→GND, 10,12=NC',
+  },
+  {
+    id: '74hc32',
+    part: '74HC32N',
+    designators: 'U9',
+    pkg: 'DIP-14',
+    titleEn: 'Quad 2-Input OR Gate (Master Reset Bus Merger)',
+    titleAr: 'رباعي بوابات OR (دمج التصفير التلقائي 101 مع تصفير POR والزر اليدوي)',
+    leftPins: [
+      { pin: 1, name: '1A (MR_A)', role: 'ctrl' },
+      { pin: 2, name: '1B (RST_P)', role: 'ctrl' },
+      { pin: 3, name: '1Y (MR_ALL)', role: 'ctrl' },
+      { pin: 4, name: '2A (GND)*', role: 'unused' },
+      { pin: 5, name: '2B (GND)*', role: 'unused' },
+      { pin: 6, name: '2Y (NC)*', role: 'unused' },
+      { pin: 7, name: 'GND', role: 'gnd' },
+    ],
+    rightPins: [
+      { pin: 14, name: 'VCC (+5V)', role: 'pwr' },
+      { pin: 13, name: '4B (GND)*', role: 'unused' },
+      { pin: 12, name: '4A (GND)*', role: 'unused' },
+      { pin: 11, name: '4Y (NC)*', role: 'unused' },
+      { pin: 10, name: '3B (GND)*', role: 'unused' },
+      { pin: 9, name: '3A (GND)*', role: 'unused' },
+      { pin: 8, name: '3Y (NC)*', role: 'unused' },
+    ],
+    notesEn: [
+      { label: 'Active Gate (1/4)', value: 'U9A merges stretched 1.0 µs MR_AUTO (Pin 1) + POR/BTN_RST RST_PULSE (Pin 2) → MR_ALL (Pin 3)' },
+      { label: 'Fan-Out', value: 'Pin 3 drives Pin 14 (MR) on all three counters (U4, U5, U6) simultaneously' },
+      { label: 'Unused Tie-Off*', value: 'Pins 4, 5, 9, 10, 12, 13 tied to GND; outputs 6, 8, 11 left NC' },
+    ],
+    notesAr: [
+      { label: 'البوابة النشطة (1/4)', value: 'تدمج U9A نبضة التصفير التلقائي MR_AUTO مع RST_PULSE لتكوين MR_ALL' },
+      { label: 'التوزيع', value: 'الطرف 3 يقود الطرف 14 (MR) في العدّادات الثلاثة U4 وU5 وU6 معاً' },
+      { label: 'ربط غير المستخدم*', value: 'الأطراف 4، 5، 9، 10، 12، 13 إلى GND والمخارج 6، 8، 11 مفتوحة NC' },
+    ],
+    printSummary: '1/4 used · Pins 4,5,9,10,12,13→GND',
   },
 ];
+
+interface SegPin5161 {
+  pin: number;
+  label: string;
+  segKey: 'a' | 'b' | 'c' | 'd' | 'e' | 'f' | 'g' | 'dp' | 'com';
+  hc4511Pin: string;
+  resistors: string;
+  row: 'top' | 'bottom';
+  colIdx: number; // 0..4 left to right
+}
+
+const PINS_5161AS: SegPin5161[] = [
+  // Top Row left-to-right: 10, 9, 8, 7, 6
+  { pin: 10, label: 'g', segKey: 'g', hc4511Pin: 'Pin 14', resistors: 'R15 / R22 / R29 (330 Ω)', row: 'top', colIdx: 0 },
+  { pin: 9, label: 'f', segKey: 'f', hc4511Pin: 'Pin 15', resistors: 'R14 / R21 / R28 (330 Ω)', row: 'top', colIdx: 1 },
+  { pin: 8, label: 'COM', segKey: 'com', hc4511Pin: 'GND Plane', resistors: 'Direct to B.Cu GND', row: 'top', colIdx: 2 },
+  { pin: 7, label: 'a', segKey: 'a', hc4511Pin: 'Pin 13', resistors: 'R9 / R16 / R23 (330 Ω)', row: 'top', colIdx: 3 },
+  { pin: 6, label: 'b', segKey: 'b', hc4511Pin: 'Pin 12', resistors: 'R10 / R17 / R24 (330 Ω)', row: 'top', colIdx: 4 },
+  // Bottom Row left-to-right: 1, 2, 3, 4, 5
+  { pin: 1, label: 'e', segKey: 'e', hc4511Pin: 'Pin 9', resistors: 'R13 / R20 / R27 (330 Ω)', row: 'bottom', colIdx: 0 },
+  { pin: 2, label: 'd', segKey: 'd', hc4511Pin: 'Pin 10', resistors: 'R12 / R19 / R26 (330 Ω)', row: 'bottom', colIdx: 1 },
+  { pin: 3, label: 'COM', segKey: 'com', hc4511Pin: 'GND Plane', resistors: 'Direct to B.Cu GND', row: 'bottom', colIdx: 2 },
+  { pin: 4, label: 'c', segKey: 'c', hc4511Pin: 'Pin 11', resistors: 'R11 / R18 / R25 (330 Ω)', row: 'bottom', colIdx: 3 },
+  { pin: 5, label: 'DP', segKey: 'dp', hc4511Pin: 'Unused (NC)', resistors: 'Left Open (NC)', row: 'bottom', colIdx: 4 },
+];
+
+const Display5161asPinoutSvg: React.FC<{
+  interactive?: boolean;
+  activePin?: number | null;
+  onSelectPin?: (pin: number | null) => void;
+}> = ({ interactive = true, activePin = null, onSelectPin }) => {
+  const activeMeta = PINS_5161AS.find((p) => p.pin === activePin) ?? null;
+  const activeSeg = activeMeta?.segKey ?? null;
+
+  const pinX = (colIdx: number) => 84 + colIdx * 38;
+  const segFill = (key: SegPin5161['segKey']) => {
+    if (activeSeg === 'com') return 'fill-amber-500/80 stroke-amber-700 dark:stroke-amber-300';
+    if (activeSeg === key) return 'fill-rose-500 stroke-rose-700 dark:stroke-rose-300';
+    return 'fill-slate-200 dark:fill-slate-800 stroke-slate-500 dark:stroke-slate-500';
+  };
+
+  return (
+    <svg viewBox="0 0 320 236" className="w-full h-auto block select-none">
+      {/* Top & Bottom Row Titles */}
+      <text x="160" y="13" textAnchor="middle" fontFamily="IBM Plex Mono, monospace" fontSize="8" className="fill-slate-500 dark:fill-slate-400">
+        TOP ROW (PINS 10 → 6) · FRONT VIEW
+      </text>
+      <text x="160" y="230" textAnchor="middle" fontFamily="IBM Plex Mono, monospace" fontSize="8" className="fill-slate-500 dark:fill-slate-400">
+        BOTTOM ROW (PINS 1 → 5) · PIN 1 BOTTOM-LEFT
+      </text>
+
+      {/* Main 5161AS Package Housing */}
+      <rect
+        x="62"
+        y="46"
+        width="196"
+        height="144"
+        rx="4"
+        className="fill-white dark:fill-[#111620] stroke-slate-700 dark:stroke-slate-300"
+        strokeWidth="1.35"
+      />
+      {/* Inner Display Bezel */}
+      <rect
+        x="96"
+        y="58"
+        width="128"
+        height="120"
+        rx="2"
+        className="fill-slate-50 dark:fill-[#080B12] stroke-slate-300 dark:stroke-slate-700"
+        strokeWidth="1"
+      />
+
+      {/* Interactive 7-Segment Geometry (a..g + DP) */}
+      {/* Segment a */}
+      <g
+        onClick={() => interactive && onSelectPin?.(activePin === 7 ? null : 7)}
+        className={interactive ? 'cursor-pointer' : undefined}
+      >
+        <polygon points="130,68 184,68 178,76 136,76" className={segFill('a')} strokeWidth="0.9" />
+        <text x="157" y="74.5" textAnchor="middle" fontFamily="IBM Plex Mono, monospace" fontSize="7.5" fontWeight="700" className={activeSeg === 'a' ? 'fill-white' : 'fill-slate-700 dark:fill-slate-300'}>
+          a
+        </text>
+      </g>
+      {/* Segment b */}
+      <g
+        onClick={() => interactive && onSelectPin?.(activePin === 6 ? null : 6)}
+        className={interactive ? 'cursor-pointer' : undefined}
+      >
+        <polygon points="186,71 191,77 186,112 180,108 184,78" className={segFill('b')} strokeWidth="0.9" />
+        <text x="197" y="96" textAnchor="start" fontFamily="IBM Plex Mono, monospace" fontSize="8" fontWeight="700" className={activeSeg === 'b' ? 'fill-rose-600 dark:fill-rose-400' : 'fill-slate-600 dark:fill-slate-400'}>
+          b
+        </text>
+      </g>
+      {/* Segment c */}
+      <g
+        onClick={() => interactive && onSelectPin?.(activePin === 4 ? null : 4)}
+        className={interactive ? 'cursor-pointer' : undefined}
+      >
+        <polygon points="182,121 187,126 182,162 175,157 179,127" className={segFill('c')} strokeWidth="0.9" />
+        <text x="193" y="146" textAnchor="start" fontFamily="IBM Plex Mono, monospace" fontSize="8" fontWeight="700" className={activeSeg === 'c' ? 'fill-rose-600 dark:fill-rose-400' : 'fill-slate-600 dark:fill-slate-400'}>
+          c
+        </text>
+      </g>
+      {/* Segment d */}
+      <g
+        onClick={() => interactive && onSelectPin?.(activePin === 2 ? null : 2)}
+        className={interactive ? 'cursor-pointer' : undefined}
+      >
+        <polygon points="122,164 176,164 170,156 128,156" className={segFill('d')} strokeWidth="0.9" />
+        <text x="149" y="162.5" textAnchor="middle" fontFamily="IBM Plex Mono, monospace" fontSize="7.5" fontWeight="700" className={activeSeg === 'd' ? 'fill-white' : 'fill-slate-700 dark:fill-slate-300'}>
+          d
+        </text>
+      </g>
+      {/* Segment e */}
+      <g
+        onClick={() => interactive && onSelectPin?.(activePin === 1 ? null : 1)}
+        className={interactive ? 'cursor-pointer' : undefined}
+      >
+        <polygon points="122,121 128,127 124,157 118,162 121,126" className={segFill('e')} strokeWidth="0.9" />
+        <text x="113" y="146" textAnchor="end" fontFamily="IBM Plex Mono, monospace" fontSize="8" fontWeight="700" className={activeSeg === 'e' ? 'fill-rose-600 dark:fill-rose-400' : 'fill-slate-600 dark:fill-slate-400'}>
+          e
+        </text>
+      </g>
+      {/* Segment f */}
+      <g
+        onClick={() => interactive && onSelectPin?.(activePin === 9 ? null : 9)}
+        className={interactive ? 'cursor-pointer' : undefined}
+      >
+        <polygon points="128,71 134,78 130,108 124,112 126,77" className={segFill('f')} strokeWidth="0.9" />
+        <text x="118" y="96" textAnchor="end" fontFamily="IBM Plex Mono, monospace" fontSize="8" fontWeight="700" className={activeSeg === 'f' ? 'fill-rose-600 dark:fill-rose-400' : 'fill-slate-600 dark:fill-slate-400'}>
+          f
+        </text>
+      </g>
+      {/* Segment g */}
+      <g
+        onClick={() => interactive && onSelectPin?.(activePin === 10 ? null : 10)}
+        className={interactive ? 'cursor-pointer' : undefined}
+      >
+        <polygon points="127,116 134,112 176,112 182,116 176,120 134,120" className={segFill('g')} strokeWidth="0.9" />
+        <text x="155" y="118.5" textAnchor="middle" fontFamily="IBM Plex Mono, monospace" fontSize="7.5" fontWeight="700" className={activeSeg === 'g' ? 'fill-white' : 'fill-slate-700 dark:fill-slate-300'}>
+          g
+        </text>
+      </g>
+      {/* Decimal Point DP (NC) */}
+      <g
+        onClick={() => interactive && onSelectPin?.(activePin === 5 ? null : 5)}
+        className={interactive ? 'cursor-pointer' : undefined}
+      >
+        <circle cx="198" cy="161" r="5" className={segFill('dp')} strokeWidth="0.9" />
+        <text x="208" y="164" textAnchor="start" fontFamily="IBM Plex Mono, monospace" fontSize="7" className="fill-slate-500 dark:fill-slate-400">
+          DP
+        </text>
+      </g>
+
+      {/* Top Row Pins (10, 9, 8, 7, 6) & Bottom Row Pins (1, 2, 3, 4, 5) */}
+      {PINS_5161AS.map((p) => {
+        const cx = pinX(p.colIdx);
+        const isTop = p.row === 'top';
+        const isSelected = activePin === p.pin;
+        const isCom = p.segKey === 'com';
+        const isDp = p.segKey === 'dp';
+        return (
+          <g
+            key={`5161-${p.pin}`}
+            onClick={() => interactive && onSelectPin?.(isSelected ? null : p.pin)}
+            className={interactive ? 'cursor-pointer' : undefined}
+          >
+            {/* Pin metal leg */}
+            <rect
+              x={cx - 4}
+              y={isTop ? 36 : 190}
+              width="8"
+              height="10"
+              className={
+                isSelected
+                  ? 'fill-amber-500 stroke-amber-700 dark:stroke-amber-300'
+                  : isCom
+                    ? 'fill-slate-700 dark:fill-slate-300 stroke-slate-800 dark:stroke-slate-200'
+                    : 'fill-slate-200 dark:fill-slate-700 stroke-slate-600 dark:stroke-slate-400'
+              }
+              strokeWidth="0.9"
+            />
+            {/* Pin number inside body edge */}
+            <text
+              x={cx}
+              y={isTop ? 55 : 187}
+              textAnchor="middle"
+              fontFamily="IBM Plex Mono, monospace"
+              fontSize="7.5"
+              fontWeight="600"
+              className={isSelected ? 'fill-amber-700 dark:fill-amber-400' : 'fill-slate-500 dark:fill-slate-400'}
+            >
+              {p.pin}
+            </text>
+            {/* Function label outside package */}
+            <text
+              x={cx}
+              y={isTop ? 31 : 211}
+              textAnchor="middle"
+              fontFamily="IBM Plex Mono, monospace"
+              fontSize="8.5"
+              fontWeight={isCom || isSelected ? '700' : '600'}
+              className={
+                isSelected
+                  ? 'fill-rose-600 dark:fill-rose-400'
+                  : isCom
+                    ? 'fill-amber-700 dark:fill-amber-400'
+                    : isDp
+                      ? 'fill-slate-400 dark:fill-slate-500 italic'
+                      : 'fill-slate-800 dark:fill-slate-200'
+              }
+            >
+              {isCom ? 'GND' : isDp ? 'DP*' : `Seg ${p.label}`}
+            </text>
+          </g>
+        );
+      })}
+    </svg>
+  );
+};
 
 const DipPackageSvg: React.FC<{ spec: DipSpec }> = ({ spec }) => {
   const rows = spec.leftPins.length;
@@ -671,6 +1141,8 @@ const DipPackageSvg: React.FC<{ spec: DipSpec }> = ({ spec }) => {
       case 'ctrl':
       case 'clk':
         return 'fill-amber-700 dark:fill-amber-400 font-medium';
+      case 'unused':
+        return 'fill-slate-400 dark:fill-slate-500 italic';
       default:
         return 'fill-slate-700 dark:fill-slate-300';
     }
@@ -729,6 +1201,7 @@ const DipPackageSvg: React.FC<{ spec: DipSpec }> = ({ spec }) => {
       {/* Left Column Pins (1..N) */}
       {spec.leftPins.map((p, i) => {
         const y = 26 + i * 20;
+        const isUnused = p.role === 'unused';
         return (
           <g key={`lp-${p.pin}`}>
             <rect
@@ -736,7 +1209,11 @@ const DipPackageSvg: React.FC<{ spec: DipSpec }> = ({ spec }) => {
               y={y - 3.5}
               width="10"
               height="7"
-              className="diagram-pin fill-slate-200 dark:fill-slate-700 stroke-slate-600 dark:stroke-slate-400"
+              className={
+                isUnused
+                  ? 'diagram-pin fill-slate-100 dark:fill-slate-900 stroke-slate-400 dark:stroke-slate-600'
+                  : 'diagram-pin fill-slate-200 dark:fill-slate-700 stroke-slate-600 dark:stroke-slate-400'
+              }
               strokeWidth="0.9"
             />
             <text
@@ -765,6 +1242,7 @@ const DipPackageSvg: React.FC<{ spec: DipSpec }> = ({ spec }) => {
       {/* Right Column Pins (Max..Mid+1) */}
       {spec.rightPins.map((p, i) => {
         const y = 26 + i * 20;
+        const isUnused = p.role === 'unused';
         return (
           <g key={`rp-${p.pin}`}>
             <rect
@@ -772,7 +1250,11 @@ const DipPackageSvg: React.FC<{ spec: DipSpec }> = ({ spec }) => {
               y={y - 3.5}
               width="10"
               height="7"
-              className="diagram-pin fill-slate-200 dark:fill-slate-700 stroke-slate-600 dark:stroke-slate-400"
+              className={
+                isUnused
+                  ? 'diagram-pin fill-slate-100 dark:fill-slate-900 stroke-slate-400 dark:stroke-slate-600'
+                  : 'diagram-pin fill-slate-200 dark:fill-slate-700 stroke-slate-600 dark:stroke-slate-400'
+              }
               strokeWidth="0.9"
             />
             <text
@@ -806,18 +1288,29 @@ interface DipPinoutGalleryProps {
   compact?: boolean;
   onSpotlightRefs: (refs: string[], label: string) => void;
   isPureAr: boolean;
+  activeId?: string;
+  onChangeActiveId?: (id: string) => void;
 }
 
 /**
- * Fig. 4.1 — DIP Package Pinout Drawings (Top View)
+ * Fig. 4.1 — Complete Active DIP IC & 5161AS 7-Segment Pinout Reference (All 9 Board Packages)
  */
 export const DipPinoutGallery: React.FC<DipPinoutGalleryProps> = ({
   compact = false,
   onSpotlightRefs,
   isPureAr,
+  activeId,
+  onChangeActiveId,
 }) => {
-  const [selectedId, setSelectedId] = useState<string>('74hc192');
+  const [internalId, setInternalId] = useState<string>('74hc192');
+  const [active5161Pin, setActive5161Pin] = useState<number | null>(7);
+  const selectedId = activeId ?? internalId;
+  const setSelectedId = (next: string) => {
+    setInternalId(next);
+    onChangeActiveId?.(next);
+  };
   const selected = DIP_SPECS.find((d) => d.id === selectedId) ?? DIP_SPECS[0];
+  const selected5161Meta = PINS_5161AS.find((p) => p.pin === active5161Pin) ?? null;
 
   const handleSpotlight = (spec: DipSpec) => {
     const refs = spec.designators.split(',').map((s) => s.trim()).filter(Boolean);
@@ -825,15 +1318,15 @@ export const DipPinoutGallery: React.FC<DipPinoutGalleryProps> = ({
   };
 
   return (
-    <figure className="print-avoid-break flex flex-col gap-2">
+    <figure id="manual-pinout-gallery" className="scroll-mt-24 print-avoid-break flex flex-col gap-2">
       <div
         dir="ltr"
         className="print-diagram border border-slate-200 dark:border-slate-800/90 bg-slate-50/70 dark:bg-[#0A0D14] rounded-[3px] p-3 flex flex-col gap-3"
       >
-        {/* Interactive Single-IC Screen Inspector */}
+        {/* Interactive Complete 9-Package Screen Inspector */}
         <div className="print:hidden flex flex-col gap-3">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-800 pb-2.5">
-            <div className="inline-flex flex-wrap items-center gap-1 bg-white dark:bg-[#111620] border border-slate-200 dark:border-slate-800 p-0.5 rounded-[2px]">
+            <div className="flex flex-nowrap sm:flex-wrap items-center gap-1 bg-white dark:bg-[#111620] border border-slate-200 dark:border-slate-800 p-0.5 rounded-[2px] overflow-x-auto no-scrollbar max-w-full">
               {DIP_SPECS.map((spec) => {
                 const active = spec.id === selected.id;
                 return (
@@ -841,13 +1334,13 @@ export const DipPinoutGallery: React.FC<DipPinoutGalleryProps> = ({
                     key={spec.id}
                     type="button"
                     onClick={() => setSelectedId(spec.id)}
-                    className={`px-2.5 py-1 text-[11px] font-mono rounded-[1px] transition-colors cursor-pointer whitespace-nowrap ${
+                    className={`px-2 py-1 text-[11px] font-mono rounded-[1px] transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                       active
                         ? 'bg-amber-600 dark:bg-amber-500 text-white dark:text-slate-950 font-semibold'
                         : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                     }`}
                   >
-                    {spec.part} ({spec.pkg})
+                    {spec.part}
                   </button>
                 );
               })}
@@ -856,80 +1349,111 @@ export const DipPinoutGallery: React.FC<DipPinoutGalleryProps> = ({
             <button
               type="button"
               onClick={() => handleSpotlight(selected)}
-              className="text-[11px] font-mono text-amber-700 dark:text-amber-400 hover:underline cursor-pointer whitespace-nowrap"
+              className="text-[11px] font-mono text-amber-700 dark:text-amber-400 hover:underline cursor-pointer whitespace-nowrap shrink-0"
             >
               Highlight {selected.designators} on PCB →
             </button>
           </div>
 
-          <div className={`grid gap-4 items-center ${compact ? 'grid-cols-1' : 'grid-cols-1 md:grid-cols-[1.25fr_1fr]'}`}>
+          <div className={`grid gap-4 items-center ${compact ? 'grid-cols-1' : 'grid-cols-1 md:grid-cols-[1.2fr_1fr]'}`}>
             <div className="max-w-[340px] w-full mx-auto">
-              <DipPackageSvg spec={selected} />
+              {selected.kind === 'seg7_5161as' ? (
+                <Display5161asPinoutSvg
+                  interactive
+                  activePin={active5161Pin}
+                  onSelectPin={setActive5161Pin}
+                />
+              ) : (
+                <DipPackageSvg spec={selected} />
+              )}
             </div>
 
             <div className="flex flex-col gap-2 text-xs font-mono border-t md:border-t-0 md:border-s border-slate-200 dark:border-slate-800 pt-3 md:pt-0 md:ps-4">
-              <div className="text-slate-900 dark:text-slate-100 font-semibold">
-                {selected.part} · {selected.pkg}
-              </div>
-              <div className="font-sans text-slate-600 dark:text-slate-400 leading-relaxed">
-                {selected.titleEn}
-              </div>
-              <div className="pt-1 border-t border-slate-200 dark:border-slate-800/80 flex flex-col gap-1 text-[11px] text-slate-600 dark:text-slate-400">
-                <span>
-                  <strong className="text-slate-900 dark:text-slate-200">Ref:</strong> {selected.designators}
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <span className="text-slate-900 dark:text-slate-100 font-semibold">
+                  {selected.part} · {selected.pkg}
                 </span>
-                {selected.id === '74hc192' && (
-                  <>
-                    <span>
-                      <strong className="text-amber-700 dark:text-amber-400">Clock Rule:</strong> Idle unused clock HIGH (+5V)
-                    </span>
-                    <span>
-                      <strong className="text-amber-700 dark:text-amber-400">Preset 100:</strong> U6.P0=5V; all other P=0V
-                    </span>
-                  </>
-                )}
-                {selected.id === '74hc4511' && (
-                  <>
-                    <span>
-                      <strong className="text-amber-700 dark:text-amber-400">Latch Control:</strong> LE=GND (Transparent), /LT=/BI=5V
-                    </span>
-                    <span>
-                      <strong className="text-amber-700 dark:text-amber-400">Output Drive:</strong> 330Ω series to 5161AS CC
-                    </span>
-                  </>
-                )}
-                {selected.id === 'ne555' && (
-                  <>
-                    <span>
-                      <strong className="text-amber-700 dark:text-amber-400">Sweep:</strong> R2=R3=3.3kΩ, RV1=0–100kΩ, C3=15µF
-                    </span>
-                    <span>
-                      <strong className="text-amber-700 dark:text-amber-400">Decoupling:</strong> C4=10nF on Pin 5 CV
-                    </span>
-                  </>
-                )}
+                <span className="text-[11px] text-amber-700 dark:text-amber-400 font-semibold">
+                  {selected.designators}
+                </span>
               </div>
+              <div className={`font-sans text-slate-600 dark:text-slate-400 leading-relaxed ${isPureAr ? 'font-arabic text-right' : ''}`} dir={isPureAr ? 'rtl' : 'ltr'}>
+                {isPureAr ? selected.titleAr : selected.titleEn}
+              </div>
+
+              {/* Interactive 5161AS Selected Pin Readout */}
+              {selected.kind === 'seg7_5161as' && (
+                <div className="border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0D1119] rounded-[2px] px-2.5 py-2 flex flex-col gap-1 text-[11px]">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-slate-500 dark:text-slate-400">
+                      {selected5161Meta
+                        ? `Selected Pin ${selected5161Meta.pin} (${selected5161Meta.row === 'top' ? 'Top' : 'Bottom'} Row)`
+                        : 'Click any segment or pin to inspect'}
+                    </span>
+                    {selected5161Meta && (
+                      <span className="font-semibold text-rose-700 dark:text-rose-400">
+                        {selected5161Meta.segKey === 'com'
+                          ? 'Common Cathode (GND)'
+                          : selected5161Meta.segKey === 'dp'
+                            ? 'Decimal Point (NC)'
+                            : `Segment ${selected5161Meta.label}`}
+                      </span>
+                    )}
+                  </div>
+                  {selected5161Meta && (
+                    <div className="text-slate-700 dark:text-slate-300 flex flex-wrap gap-x-3 gap-y-0.5">
+                      <span>
+                        <strong className="text-amber-700 dark:text-amber-400">74HC4511N:</strong> {selected5161Meta.hc4511Pin}
+                      </span>
+                      <span>
+                        <strong className="text-slate-900 dark:text-slate-200">Path:</strong> {selected5161Meta.resistors}
+                      </span>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <div
+                dir={isPureAr ? 'rtl' : 'ltr'}
+                className={`pt-1.5 border-t border-slate-200 dark:border-slate-800/80 flex flex-col gap-1.5 text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed ${isPureAr ? 'font-arabic' : ''}`}
+              >
+                {(isPureAr ? selected.notesAr : selected.notesEn).map((note) => (
+                  <span key={note.label}>
+                    <strong className="text-amber-700 dark:text-amber-400">{note.label}:</strong> {note.value}
+                  </span>
+                ))}
+              </div>
+
+              {selected.kind !== 'seg7_5161as' && (
+                <div className="pt-1.5 border-t border-slate-200/70 dark:border-slate-800/70 flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-slate-500 dark:text-slate-400">
+                  <span><strong className="text-slate-900 dark:text-slate-100">Bold</strong> = VCC/GND</span>
+                  <span><strong className="text-amber-700 dark:text-amber-400">Amber</strong> = Clock/Ctrl</span>
+                  <span className="italic">Italic* = Unused Tie-Off (Table 4.3)</span>
+                </div>
+              )}
             </div>
           </div>
         </div>
 
-        {/* Print-Only Complete 3-Column DIP Package Blueprint Grid */}
-        <div className="hidden print:grid print:grid-cols-3 print:gap-3 print:items-start">
+        {/* Print-Only Complete 3x3 Archival Package Blueprint Grid (All 9 Board Packages) */}
+        <div className="hidden print:grid print:grid-cols-3 print:gap-2.5 print:items-start">
           {DIP_SPECS.map((spec) => (
             <div
               key={`print-${spec.id}`}
-              className="border border-slate-300 rounded-[2px] p-2 flex flex-col gap-1.5 bg-white"
+              className="border border-slate-300 rounded-[2px] p-2 flex flex-col gap-1 bg-white print-avoid-break"
             >
-              <div className="border-b border-slate-300 pb-1 flex items-baseline justify-between gap-1 font-mono text-[9.5px] font-bold text-slate-900">
+              <div className="border-b border-slate-300 pb-1 flex items-baseline justify-between gap-1 font-mono text-[9px] font-bold text-slate-900">
                 <span>{spec.part}</span>
                 <span className="text-slate-600 font-normal">{spec.pkg}</span>
               </div>
-              <DipPackageSvg spec={spec} />
-              <div className="border-t border-slate-200 pt-1 text-[8.5px] font-mono text-slate-700 leading-snug">
+              {spec.kind === 'seg7_5161as' ? (
+                <Display5161asPinoutSvg interactive={false} activePin={null} />
+              ) : (
+                <DipPackageSvg spec={spec} />
+              )}
+              <div className="border-t border-slate-200 pt-1 text-[8px] font-mono text-slate-700 leading-snug">
                 <div>Ref: {spec.designators}</div>
-                {spec.id === '74hc192' && <div>Idle clock HIGH · U6.P0=5V</div>}
-                {spec.id === '74hc4511' && <div>LE=GND · /LT=/BI=5V · 330Ω</div>}
-                {spec.id === 'ne555' && <div>C3=15µF · C4=10nF · 0.46–9.7Hz</div>}
+                <div>{spec.printSummary}</div>
               </div>
             </div>
           ))}
@@ -938,11 +1462,11 @@ export const DipPinoutGallery: React.FC<DipPinoutGalleryProps> = ({
 
       <figcaption className="text-xs text-slate-500 dark:text-slate-400 print-muted flex flex-wrap items-center justify-between gap-2">
         <span dir="ltr" className="font-mono">
-          Fig. 4.1 — Top-view DIP package pinouts (notch up, Pin 1 top-left) for primary counter, decoder, and clock ICs.
+          Fig. 4.1 — Complete package pinout reference (all 8 DIP ICs + 5161AS common-cathode display, top/front view). Asterisk (*) marks unused CMOS tie-offs.
         </span>
         {isPureAr && (
           <span dir="rtl" className="font-arabic">
-            شكل 4.1 — مخطط أطراف الشرائح (منظور علوي، التجويف لأعلى والطرف 1 أعلى اليسار).
+            شكل 4.1 — المرجع الكامل لأطراف جميع الشرائح الـ 8 وشاشة 5161AS ذات الكاثود المشترك (علامة * تشير لربط الأطراف غير المستخدمة).
           </span>
         )}
       </figcaption>
@@ -2434,3 +2958,855 @@ export const LogicGateSchematicExplorer: React.FC<LogicGateSchematicExplorerProp
     </figure>
   );
 };
+
+/* ============================================================================
+ * FIG. 2.1 — INTERACTIVE POWER ENTRY, D3 CROWBAR & POR SCHEMATIC (CHAPTER 02)
+ * ============================================================================ */
+
+type PowerModeId = 'normal' | 'por_boot' | 'btn_rst' | 'reverse_fault' | 'live';
+
+interface PowerStageDoc {
+  id: 'entry' | 'crowbar' | 'decouple' | 'por_rc' | 'u2b' | 'u9a';
+  refLabel: string;
+  part: string;
+  pinMap: string;
+  pcbRefs: string[];
+  spotlightLabel: string;
+  titleEn: string;
+  titleAr: string;
+  evalStage: (mode: Exclude<PowerModeId, 'live'>) => {
+    nodeReadout: string;
+    tone: 'nominal' | 'active' | 'fault' | 'idle';
+    explainEn: string;
+    explainAr: string;
+  };
+}
+
+const POWER_STAGES: PowerStageDoc[] = [
+  {
+    id: 'entry',
+    refLabel: 'J1 → F1 → SW1',
+    part: 'PJ-002A · 500 mA PPTC · SPDT',
+    pinMap: 'J1.1 (+5V_IN) → F1 (1→2 +5V_FUSED) → SW1 (1→2 VCC)',
+    pcbRefs: ['J1', 'F1', 'SW1'],
+    spotlightLabel: 'Power Entry (J1, F1, SW1)',
+    titleEn: '5.00V Entry, Resettable PPTC & Master Switch',
+    titleAr: 'مدخل 5.00V والفيوز الحراري ومفتاح التشغيل',
+    evalStage: (mode) => {
+      if (mode === 'reverse_fault') {
+        return {
+          nodeReadout: '+5V_IN = -5.0V · F1 TRIPPED (High-Z)',
+          tone: 'fault',
+          explainEn:
+            'Under accidental reverse polarity, D3 sinks heavy surge current through F1 (> 1.0 A trip), heating the PPTC polymer until it opens into high resistance (~kΩ) and self-resets after cooling.',
+          explainAr:
+            'عند عكس قطبية المصدر يمر تيار قصر عبر D3 والفيوز F1 فيرتفع تسخينه ويفصل الدائرة تلقائياً، ثم يعود للعمل بعد التبريد وتصحيح القطبية.',
+        };
+      }
+      return {
+        nodeReadout: '+5V_IN = +5.00V · VCC = +5.00V (0 V drop)',
+        tone: 'nominal',
+        explainEn:
+          'Center-positive 5.00 V DC passes through F1 (500 mA hold / 1.0 A trip) and SW1 Pins 1→2 straight onto VCC with zero series diode voltage drop, preserving full 74HC noise margins.',
+        explainAr:
+          'يدخل جهد 5.00V عبر المقبس J1 مروراً بالفيوز F1 والمفتاح SW1 إلى خط VCC دون أي هبوط جهد متوالٍ، مما يحافظ على كامل هوامش الضوضاء لشرائح 74HC.',
+      };
+    },
+  },
+  {
+    id: 'crowbar',
+    refLabel: 'D3 (1N5819)',
+    part: 'Schottky Shunt Crowbar (DO-41)',
+    pinMap: 'Pin 1 Cathode → VCC · Pin 2 Anode → GND',
+    pcbRefs: ['D3', 'F1'],
+    spotlightLabel: 'D3 1N5819 Reverse-Polarity Crowbar',
+    titleEn: 'Zero-Loss Reverse-Polarity Shunt Crowbar',
+    titleAr: 'دايود شوتكي D3 للحماية التفرعية من عكس القطبية',
+    evalStage: (mode) => {
+      if (mode === 'reverse_fault') {
+        return {
+          nodeReadout: 'FORWARD CLAMP · VCC = -0.35V (Safe)',
+          tone: 'fault',
+          explainEn:
+            'D3 conducts immediately in forward bias at Vf ≈ 0.35 V, clamping VCC to -0.35 V (safely inside 74HC -0.5 V substrate diode ratings) while forcing F1 to trip thermally.',
+          explainAr:
+            'يُوصّل D3 فورياً بالانحياز الأمامي عند 0.35V ليُقيّد الجهد العكسي عند -0.35V (أمان تام للشرائح) بينما يُجبر الفيوز F1 على الفصل الحراري.',
+        };
+      }
+      return {
+        nodeReadout: 'REVERSE-BIASED · I_D3 = 0.0 mA',
+        tone: 'nominal',
+        explainEn:
+          'Under normal +5.00 V supply, D3 (Cathode at VCC, Anode at GND) is reverse-biased and draws zero current—eliminating the 0.35–0.70 V rail loss of a series blocking diode.',
+        explainAr:
+          'في الوضع الطبيعي يكون الدايود D3 في انحياز عكسي ولا يسحب أي تيار، مما يُلغي هبوط الجهد الذي تسببه الدايودات المتوالية.',
+      };
+    },
+  },
+  {
+    id: 'decouple',
+    refLabel: 'C1, C2, C9–C20 & LED1',
+    part: '100 µF + 13× 100 nF + R1 (330 Ω) / LED1',
+    pinMap: 'C1/C2/C9–C20: VCC–GND · R1: VCC→LED1_A → LED1 (2→1 GND)',
+    pcbRefs: ['C1', 'C2', 'R1', 'LED1'],
+    spotlightLabel: 'Bulk Cap, Local Bypass & Power LED1',
+    titleEn: 'Rail Reservoir, Local Decoupling & Power Indicator',
+    titleAr: 'التنعيم الرئيسي والعزل الموضعي ومؤشر الطاقة LED1',
+    evalStage: (mode) => {
+      if (mode === 'reverse_fault') {
+        return {
+          nodeReadout: 'VCC = -0.35V · LED1 OFF',
+          tone: 'fault',
+          explainEn:
+            'Rail clamped near 0 V; green power LED1 stays extinguished and electrolytic C1 is protected from destructive reverse voltage.',
+          explainAr:
+            'ينطفئ مؤشر الطاقة الأخضر LED1 ويبقى الجهد العكسي مقيداً عند -0.35V لحماية المكثف الكيميائي C1 والشرائح.',
+        };
+      }
+      return {
+        nodeReadout: 'VCC = +5.00V · LED1 ON (~9.1 mA)',
+        tone: 'nominal',
+        explainEn:
+          'C1 (100 µF) absorbs display step-load swings while C2 + twelve local 100 nF ceramics (C9–C20, ≤6 mm from each IC) supply <10 ns CMOS switching edges. R1 (330 Ω) sets LED1 ≈ 9 mA.',
+        explainAr:
+          'يعمل C1 (100 µF) كخزان تيار للشاشات، بينما توفر المكثفات الـ 13 (100 nF) تيار التبديل اللحظي للشرائح؛ وتُثبّت R1 تيار المؤشر الأخضر LED1 عند ~9 mA.',
+      };
+    },
+  },
+  {
+    id: 'por_rc',
+    refLabel: 'R5, R33, C6 & BTN_RST',
+    part: '10 kΩ Pull-Up · 2.2 kΩ Surge Limiter · 100 nF · Tactile',
+    pinMap: 'R5: VCC→BTN_RST_RAW · R33: RAW→FILT · C6: FILT→GND',
+    pcbRefs: ['R5', 'R33', 'C6', 'BTN_RST'],
+    spotlightLabel: 'POR & Manual Reset RC Network',
+    titleEn: 'Power-On Reset & Manual Reset RC Filter',
+    titleAr: 'شبكة RC لتصفير بدء التشغيل والزر اليدوي BTN_RST',
+    evalStage: (mode) => {
+      if (mode === 'por_boot') {
+        return {
+          nodeReadout: 'V(C6) = 0V → 3.15V (t < 1.21 ms)',
+          tone: 'active',
+          explainEn:
+            'At power-up C6 starts completely discharged (0 V) and charges exponentially through R5 + R33 = 12.2 kΩ (τ = 1.22 ms), holding U2B Pin 3 below V_T+ (3.15 V) for 1.21 ms.',
+          explainAr:
+            'يبدأ المكثف C6 فارغاً (0V) عند التشغيل ويشحن عبر R5 + R33 = 12.2 kΩ بثابت زمني 1.22 ms، فيُبقي مدخل U2B منخفضاً لمدة 1.21 ms.',
+        };
+      }
+      if (mode === 'btn_rst') {
+        return {
+          nodeReadout: 'BTN_RST CLOSED · V(C6) → 0.0V',
+          tone: 'active',
+          explainEn:
+            'Pressing BTN_RST shorts BTN_RST_RAW to GND; C6 discharges safely through R33 (2.2 kΩ, τ = 0.22 ms), capping contact surge current to ≤ 2.3 mA and pulling U2B Pin 3 below V_T- (1.60 V).',
+          explainAr:
+            'الضغط على BTN_RST يُفرّغ المكثف C6 عبر المقاومة R33 (2.2 kΩ) لحماية ملامسات الزر، فينخفض الجهد تحت عتبة 1.60V فوراً.',
+        };
+      }
+      if (mode === 'reverse_fault') {
+        return {
+          nodeReadout: 'V(C6) ≈ 0.0V (Unpowered)',
+          tone: 'idle',
+          explainEn: 'With VCC clamped by D3 and F1 tripped open, the RC reset network remains unpowered.',
+          explainAr: 'مع فصل التغذية بواسطة F1 وD3 تبقى شبكة التصفير غير مُغذّاة.',
+        };
+      }
+      return {
+        nodeReadout: 'V(BTN_RST_FILT) = +5.00V (Charged)',
+        tone: 'nominal',
+        explainEn:
+          'In steady operation C6 is fully charged to +5.00 V via R5/R33, keeping U2B Pin 3 firmly HIGH above 3.15 V so no spurious resets occur.',
+        explainAr:
+          'في التشغيل المستقر يكون المكثف C6 مشحوناً بالكامل عند 5.00V عبر R5 وR33، فيبقى التصفير خاملاً بأمان.',
+      };
+    },
+  },
+  {
+    id: 'u2b',
+    refLabel: 'U2B (74HC14N)',
+    part: 'Schmitt Trigger Inverter (Gate 2 of 6)',
+    pinMap: 'Pin 3 (BTN_RST_FILT) → Pin 4 (RST_PULSE)',
+    pcbRefs: ['U2', 'C6', 'R33'],
+    spotlightLabel: 'U2B 74HC14N Reset Schmitt Inverter',
+    titleEn: 'Hysteresis Threshold Squaring (POR / BTN_RST)',
+    titleAr: 'بوابة شميت U2B لتحويل شحن RC إلى نبضة رقمية حادة',
+    evalStage: (mode) => {
+      if (mode === 'por_boot' || mode === 'btn_rst') {
+        return {
+          nodeReadout: 'Pin 3 < V_T → Pin 4 RST_PULSE = +5.0V (1)',
+          tone: 'active',
+          explainEn:
+            'Because BTN_RST_FILT sits below Schmitt threshold, U2B inverts cleanly to logic HIGH (+5.0 V) on RST_PULSE with a single crisp nanosecond edge and zero contact bounce.',
+          explainAr:
+            'عندما ينخفض جهد الطرف 3 تحت عتبة شميت تُخرج U2B نبضة نظيفة عالية (5.0V) على خط RST_PULSE دون أي تذبذب.',
+        };
+      }
+      if (mode === 'reverse_fault') {
+        return {
+          nodeReadout: 'Unpowered (Protected by D3/F1)',
+          tone: 'idle',
+          explainEn: 'U2B is safely isolated at -0.35 V clamp while F1 remains open.',
+          explainAr: 'تبقى شريحة U2 محمية بالكامل عند -0.35V أثناء فصل الفيوز F1.',
+        };
+      }
+      return {
+        nodeReadout: 'Pin 3 = 5.0V → Pin 4 RST_PULSE = 0.0V (0)',
+        tone: 'nominal',
+        explainEn:
+          'With C6 charged to +5.00 V, U2B Pin 4 holds RST_PULSE firmly LOW (0 V), releasing U9A so counters run freely.',
+        explainAr:
+          'بعد اكتمال شحن C6 إلى 5.00V يُبقي الطرف 4 خط RST_PULSE منخفضاً (0V) فيعمل العدّاد بحرية.',
+      };
+    },
+  },
+  {
+    id: 'u9a',
+    refLabel: 'U9A (74HC32N)',
+    part: '2-Input OR Bus Merger (Gate 1 of 4)',
+    pinMap: 'Pin 1 (MR_AUTO) + Pin 2 (RST_PULSE) → Pin 3 (MR_ALL)',
+    pcbRefs: ['U9', 'U4', 'U5', 'U6'],
+    spotlightLabel: 'U9A Master Reset OR Bus & Counters',
+    titleEn: 'Master Reset Bus Merger → U4–U6 Pin 14',
+    titleAr: 'بوابة OR (U9A) لدمج التصفير التلقائي واليدوي نحو U4–U6',
+    evalStage: (mode) => {
+      if (mode === 'por_boot' || mode === 'btn_rst') {
+        return {
+          nodeReadout: 'MR_ALL = +5.0V (1) → U4–U6 Cleared to 000',
+          tone: 'active',
+          explainEn:
+            'RST_PULSE = 1 drives U9A Pin 3 (MR_ALL) HIGH, asserting Pin 14 (MR) on U4, U5, and U6 simultaneously to force an immediate asynchronous clear to 000.',
+          explainAr:
+            'يرفع خط RST_PULSE مخرج البوابة U9A (طرف 3: MR_ALL) إلى 5.0V فيُصفّر العدّادات U4 وU5 وU6 معاً إلى 000 فوراً.',
+        };
+      }
+      if (mode === 'reverse_fault') {
+        return {
+          nodeReadout: 'MR_ALL = 0.0V (Board Off)',
+          tone: 'idle',
+          explainEn: 'Board power is shut down by F1/D3 protection; all outputs remain safely inert.',
+          explainAr: 'التغذية مفصولة عبر حماية F1/D3 وجميع المخارج خامدة بأمان.',
+        };
+      }
+      return {
+        nodeReadout: 'MR_AUTO=0, RST_PULSE=0 → MR_ALL = 0.0V (0)',
+        tone: 'nominal',
+        explainEn:
+          'Both reset sources are inactive, keeping MR_ALL LOW (0 V) so U4–U6 count synchronously until either 101 rollover (MR_AUTO) or BTN_RST asserts Pin 1/2.',
+        explainAr:
+          'كلا مصدري التصفير غير نشطين فيبقى MR_ALL منخفضاً (0V) ويستمر العدّ المتزامن طبيعياً.',
+      };
+    },
+  },
+];
+
+interface PowerAndPorSchematicDiagramProps {
+  liveState?: CircuitState;
+  compact?: boolean;
+  onSpotlightRefs: (refs: string[], label: string) => void;
+  isPureAr: boolean;
+  showEn: boolean;
+  showAr: boolean;
+}
+
+/**
+ * Fig. 2.1 — Interactive Power Entry, D3 Shunt Crowbar & R5/R33/C6 Power-On Reset Schematic
+ */
+export const PowerAndPorSchematicDiagram: React.FC<PowerAndPorSchematicDiagramProps> = ({
+  liveState,
+  compact = false,
+  onSpotlightRefs,
+  isPureAr,
+  showEn,
+  showAr,
+}) => {
+  const [selectedMode, setSelectedMode] = useState<PowerModeId>('por_boot');
+  const [activeStageId, setActiveStageId] = useState<PowerStageDoc['id']>('por_rc');
+
+  const resolvedMode: Exclude<PowerModeId, 'live'> = useMemo(() => {
+    if (selectedMode !== 'live') return selectedMode;
+    if (!liveState || !liveState.powerOn) return 'normal';
+    if (liveState.btnRstPressed) return 'btn_rst';
+    if (liveState.mrPulseActive) return 'por_boot';
+    return 'normal';
+  }, [selectedMode, liveState]);
+
+  const isPowerOffLive = selectedMode === 'live' && liveState !== undefined && !liveState.powerOn;
+  const isFault = resolvedMode === 'reverse_fault';
+  const isResetActive = !isPowerOffLive && (resolvedMode === 'por_boot' || resolvedMode === 'btn_rst');
+  const isRailPowered = !isPowerOffLive && !isFault;
+
+  const railStroke = isFault
+    ? 'stroke-rose-600 dark:stroke-rose-400'
+    : isRailPowered
+      ? 'stroke-amber-600 dark:stroke-amber-400'
+      : 'stroke-slate-400 dark:stroke-slate-600';
+
+  const resetOutStroke = isResetActive
+    ? 'stroke-rose-600 dark:stroke-rose-400'
+    : 'stroke-slate-400 dark:stroke-slate-600';
+
+  const porNodeStroke = isFault || isPowerOffLive
+    ? 'stroke-slate-400 dark:stroke-slate-600'
+    : isResetActive
+      ? 'stroke-sky-600 dark:stroke-sky-400'
+      : 'stroke-amber-600 dark:stroke-amber-400';
+
+  const activeStage = POWER_STAGES.find((s) => s.id === activeStageId) ?? POWER_STAGES[0];
+  const activeEval = activeStage.evalStage(resolvedMode);
+
+  const modeButtons: Array<{ id: PowerModeId; labelEn: string; labelAr: string }> = [
+    ...(liveState ? [{ id: 'live' as const, labelEn: 'Live Board', labelAr: 'اللوحة الحية' }] : []),
+    { id: 'normal', labelEn: 'Normal +5.0V', labelAr: 'تشغيل 5.0V' },
+    { id: 'por_boot', labelEn: 'POR Boot (<1.21 ms)', labelAr: 'بدء التشغيل POR' },
+    { id: 'btn_rst', labelEn: 'Manual BTN_RST', labelAr: 'زر التصفير اليدوي' },
+    { id: 'reverse_fault', labelEn: 'Reverse Fault (-5V)', labelAr: 'عكس القطبية (-5V)' },
+  ];
+
+  const zoneRing = (id: PowerStageDoc['id']) =>
+    activeStageId === id
+      ? 'fill-amber-500/8 dark:fill-amber-400/10 stroke-amber-600 dark:stroke-amber-400'
+      : 'fill-transparent stroke-transparent hover:stroke-slate-400/70 dark:hover:stroke-slate-600';
+
+  return (
+    <figure className="print-avoid-break flex flex-col gap-2">
+      <div
+        dir="ltr"
+        className="print-diagram border border-slate-200 dark:border-slate-800/90 bg-slate-50/70 dark:bg-[#0A0D14] rounded-[3px] p-3 flex flex-col gap-3"
+      >
+        {/* Top Mode Bar */}
+        <div className="no-print flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-800 pb-2.5">
+          <div className="flex flex-nowrap sm:flex-wrap items-center gap-1 bg-white dark:bg-[#111620] border border-slate-200 dark:border-slate-800 p-0.5 rounded-[2px] overflow-x-auto no-scrollbar max-w-full">
+            {modeButtons.map((m) => {
+              const active = selectedMode === m.id;
+              return (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => setSelectedMode(m.id)}
+                  className={`px-2 py-1 text-[11px] font-mono rounded-[1px] transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                    active
+                      ? m.id === 'reverse_fault'
+                        ? 'bg-rose-600 dark:bg-rose-500 text-white font-semibold'
+                        : 'bg-amber-600 dark:bg-amber-500 text-white dark:text-slate-950 font-semibold'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+                  }`}
+                >
+                  {isPureAr ? m.labelAr : m.labelEn}
+                </button>
+              );
+            })}
+          </div>
+
+          <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400 tabular-nums">
+            {isPowerOffLive
+              ? 'SW1 OPEN · VCC = 0.0V'
+              : isFault
+                ? 'D3 CLAMP -0.35V · F1 TRIPPED'
+                : isResetActive
+                  ? 'MR_ALL = +5.0V (ACTIVE RESET)'
+                  : 'VCC = +5.00V · MR_ALL = 0.0V'}
+          </span>
+        </div>
+
+        {/* Interactive IEEE Vector Schematic SVG */}
+        <div className="overflow-x-auto print:overflow-visible">
+          <svg
+            viewBox="0 0 820 340"
+            className="w-full min-w-[660px] print:min-w-0 h-auto block select-none"
+            role="img"
+            aria-label="5.00V Power Entry, D3 Crowbar Protection, and R5/R33/C6 Power-On Reset Schematic"
+          >
+            {/* Subtle section divider */}
+            <line
+              x1="14"
+              y1="176"
+              x2="806"
+              y2="176"
+              className="stroke-slate-200 dark:stroke-slate-800"
+              strokeWidth="1"
+              strokeDasharray="4 4"
+            />
+            <text x="18" y="20" fontFamily="IBM Plex Mono, monospace" fontSize="9.5" fontWeight="700" className="fill-slate-600 dark:fill-slate-400">
+              A. 5.00V DC ENTRY, PPTC POLYFUSE, SHUNT CROWBAR &amp; LOCAL DECOUPLING
+            </text>
+            <text x="18" y="196" fontFamily="IBM Plex Mono, monospace" fontSize="9.5" fontWeight="700" className="fill-slate-600 dark:fill-slate-400">
+              B. POWER-ON RESET (POR) &amp; MANUAL RESET SCHMITT CHAIN (τ = 1.22 ms)
+            </text>
+
+            {/* ==================== UPPER SECTION: POWER RAIL ==================== */}
+            {/* Clickable Zone: Entry (J1, F1, SW1) */}
+            <rect
+              x="16"
+              y="30"
+              width="332"
+              height="134"
+              rx="3"
+              strokeWidth="1.1"
+              strokeDasharray="3 2"
+              onClick={() => setActiveStageId('entry')}
+              className={`cursor-pointer transition-colors ${zoneRing('entry')}`}
+            />
+            {/* Clickable Zone: D3 Crowbar */}
+            <rect
+              x="356"
+              y="30"
+              width="124"
+              height="134"
+              rx="3"
+              strokeWidth="1.1"
+              strokeDasharray="3 2"
+              onClick={() => setActiveStageId('crowbar')}
+              className={`cursor-pointer transition-colors ${zoneRing('crowbar')}`}
+            />
+            {/* Clickable Zone: Decoupling & LED1 */}
+            <rect
+              x="488"
+              y="30"
+              width="316"
+              height="134"
+              rx="3"
+              strokeWidth="1.1"
+              strokeDasharray="3 2"
+              onClick={() => setActiveStageId('decouple')}
+              className={`cursor-pointer transition-colors ${zoneRing('decouple')}`}
+            />
+
+            {/* Main Upper +5V Rail Wires */}
+            <line x1="94" y1="68" x2="148" y2="68" className={isFault ? 'stroke-rose-600 dark:stroke-rose-400' : 'stroke-amber-600 dark:stroke-amber-400'} strokeWidth="2.1" />
+            <line x1="210" y1="68" x2="258" y2="68" className={isFault ? 'stroke-rose-600 dark:stroke-rose-400' : 'stroke-amber-600 dark:stroke-amber-400'} strokeWidth="2.1" />
+            <line x1="316" y1="68" x2="778" y2="68" className={railStroke} strokeWidth="2.2" />
+
+            {/* Lower GND Bus for Upper Section */}
+            <line x1="94" y1="142" x2="778" y2="142" className="stroke-slate-500 dark:stroke-slate-500" strokeWidth="1.6" />
+            {/* GND Symbol */}
+            <line x1="778" y1="142" x2="778" y2="152" className="stroke-slate-500 dark:stroke-slate-500" strokeWidth="1.5" />
+            <line x1="768" y1="152" x2="788" y2="152" className="stroke-slate-600 dark:stroke-slate-400" strokeWidth="1.8" />
+            <line x1="772" y1="156" x2="784" y2="156" className="stroke-slate-600 dark:stroke-slate-400" strokeWidth="1.4" />
+            <line x1="775" y1="160" x2="781" y2="160" className="stroke-slate-600 dark:stroke-slate-400" strokeWidth="1.2" />
+
+            {/* J1 Barrel Jack Block */}
+            <g onClick={() => setActiveStageId('entry')} className="cursor-pointer">
+              <rect x="28" y="50" width="66" height="102" rx="2" className="fill-white dark:fill-[#111620] stroke-slate-700 dark:stroke-slate-300" strokeWidth="1.3" />
+              <text x="61" y="72" textAnchor="middle" fontFamily="IBM Plex Mono, monospace" fontSize="10" fontWeight="700" className="fill-slate-900 dark:fill-slate-100">
+                J1
+              </text>
+              <text x="61" y="85" textAnchor="middle" fontFamily="IBM Plex Mono, monospace" fontSize="8" className="fill-slate-500 dark:fill-slate-400">
+                PJ-002A
+              </text>
+              <text x="61" y="99" textAnchor="middle" fontFamily="IBM Plex Mono, monospace" fontSize="8.5" fontWeight="700" className={isFault ? 'fill-rose-600 dark:fill-rose-400' : 'fill-amber-700 dark:fill-amber-400'}>
+                {isFault ? '-5.0V!' : '+5.00V'}
+              </text>
+              <text x="88" y="64" textAnchor="end" fontFamily="IBM Plex Mono, monospace" fontSize="7.5" className="fill-slate-500 dark:fill-slate-400">1</text>
+              <text x="88" y="138" textAnchor="end" fontFamily="IBM Plex Mono, monospace" fontSize="7.5" className="fill-slate-500 dark:fill-slate-400">2,3</text>
+              <text x="121" y="60" textAnchor="middle" fontFamily="IBM Plex Mono, monospace" fontSize="8" className="fill-slate-600 dark:fill-slate-400">
+                +5V_IN
+              </text>
+            </g>
+
+            {/* F1 500 mA PPTC Polyfuse */}
+            <g onClick={() => setActiveStageId('entry')} className="cursor-pointer">
+              <rect
+                x="148"
+                y="56"
+                width="62"
+                height="24"
+                rx="2"
+                className={
+                  isFault
+                    ? 'fill-rose-50 dark:fill-rose-950/60 stroke-rose-600 dark:stroke-rose-400'
+                    : 'fill-white dark:fill-[#111620] stroke-slate-700 dark:stroke-slate-300'
+                }
+                strokeWidth="1.3"
+              />
+              {/* IEC Polyfuse diagonal thermal bar */}
+              <line x1="158" y1="76" x2="200" y2="60" className={isFault ? 'stroke-rose-600 dark:stroke-rose-400' : 'stroke-slate-700 dark:stroke-slate-300'} strokeWidth="1.2" />
+              <line x1="148" y1="68" x2="210" y2="68" className={isFault ? 'stroke-rose-600 dark:stroke-rose-400' : 'stroke-slate-700 dark:stroke-slate-300'} strokeWidth="1.1" strokeDasharray={isFault ? '3 3' : undefined} />
+              <text x="179" y="48" textAnchor="middle" fontFamily="IBM Plex Mono, monospace" fontSize="9.5" fontWeight="700" className={isFault ? 'fill-rose-700 dark:fill-rose-300' : 'fill-slate-900 dark:fill-slate-100'}>
+                F1 · 500mA
+              </text>
+              <text x="179" y="93" textAnchor="middle" fontFamily="IBM Plex Mono, monospace" fontSize="8" className={isFault ? 'fill-rose-600 dark:fill-rose-400 font-semibold' : 'fill-slate-500 dark:fill-slate-400'}>
+                {isFault ? 'TRIPPED!' : 'PPTC Fuse'}
+              </text>
+              <text x="234" y="60" textAnchor="middle" fontFamily="IBM Plex Mono, monospace" fontSize="7.5" className="fill-slate-500 dark:fill-slate-400">
+                +5V_FUSED
+              </text>
+            </g>
+
+            {/* SW1 SPDT Power Switch */}
+            <g onClick={() => setActiveStageId('entry')} className="cursor-pointer">
+              <circle cx="262" cy="68" r="3.2" className="fill-white dark:fill-[#111620] stroke-slate-700 dark:stroke-slate-300" strokeWidth="1.4" />
+              <circle cx="312" cy="68" r="3.2" className="fill-white dark:fill-[#111620] stroke-slate-700 dark:stroke-slate-300" strokeWidth="1.4" />
+              <line
+                x1="265"
+                y1="68"
+                x2={isPowerOffLive ? '307' : '309'}
+                y2={isPowerOffLive ? '51' : '68'}
+                className={isPowerOffLive ? 'stroke-slate-500' : isFault ? 'stroke-rose-600 dark:stroke-rose-400' : 'stroke-amber-600 dark:stroke-amber-400'}
+                strokeWidth="2.2"
+              />
+              <text x="287" y="48" textAnchor="middle" fontFamily="IBM Plex Mono, monospace" fontSize="9.5" fontWeight="700" className="fill-slate-900 dark:fill-slate-100">
+                SW1 (PWR)
+              </text>
+              <text x="287" y="90" textAnchor="middle" fontFamily="IBM Plex Mono, monospace" fontSize="8" className="fill-slate-500 dark:fill-slate-400">
+                {isPowerOffLive ? '1–2 OPEN' : '1→2 ON'}
+              </text>
+            </g>
+
+            {/* VCC Rail Label */}
+            <text x="342" y="60" textAnchor="middle" fontFamily="IBM Plex Mono, monospace" fontSize="9" fontWeight="700" className={isFault ? 'fill-rose-600 dark:fill-rose-400' : 'fill-amber-700 dark:fill-amber-400'}>
+              VCC
+            </text>
+
+            {/* D3 1N5819 Shunt Schottky Crowbar Diode (Cathode UP to VCC, Anode DOWN to GND) */}
+            <g onClick={() => setActiveStageId('crowbar')} className="cursor-pointer">
+              <circle cx="418" cy="68" r="3" className={isFault ? 'fill-rose-600' : 'fill-amber-600'} />
+              <circle cx="418" cy="142" r="3" className="fill-slate-500" />
+              <line x1="418" y1="68" x2="418" y2="92" className={isFault ? 'stroke-rose-600 dark:stroke-rose-400' : 'stroke-slate-600 dark:stroke-slate-400'} strokeWidth="1.8" />
+              <line x1="418" y1="116" x2="418" y2="142" className={isFault ? 'stroke-rose-600 dark:stroke-rose-400' : 'stroke-slate-600 dark:stroke-slate-400'} strokeWidth="1.8" />
+              {/* Diode Triangle pointing UP (Anode bottom -> Cathode top) */}
+              <polygon
+                points="418,92 406,116 430,116"
+                className={
+                  isFault
+                    ? 'fill-rose-500/30 stroke-rose-600 dark:stroke-rose-400'
+                    : 'fill-white dark:fill-[#111620] stroke-slate-700 dark:stroke-slate-300'
+                }
+                strokeWidth="1.5"
+              />
+              {/* Schottky S-hook Cathode Bar */}
+              <path
+                d="M 404,96 L 404,92 L 432,92 L 432,88"
+                fill="none"
+                className={isFault ? 'stroke-rose-600 dark:stroke-rose-400' : 'stroke-slate-700 dark:stroke-slate-300'}
+                strokeWidth="1.6"
+              />
+              <text x="438" y="96" fontFamily="IBM Plex Mono, monospace" fontSize="9.5" fontWeight="700" className={isFault ? 'fill-rose-700 dark:fill-rose-300' : 'fill-slate-900 dark:fill-slate-100'}>
+                D3
+              </text>
+              <text x="438" y="109" fontFamily="IBM Plex Mono, monospace" fontSize="8" className="fill-slate-500 dark:fill-slate-400">
+                1N5819
+              </text>
+              <text x="418" y="156" textAnchor="middle" fontFamily="IBM Plex Mono, monospace" fontSize="7.8" className={isFault ? 'fill-rose-600 dark:fill-rose-400 font-semibold' : 'fill-slate-500 dark:fill-slate-400'}>
+                {isFault ? 'CLAMP -0.35V' : '0 mA Shunt'}
+              </text>
+            </g>
+
+            {/* C1 (100 µF) Bulk Electrolytic */}
+            <g onClick={() => setActiveStageId('decouple')} className="cursor-pointer">
+              <circle cx="526" cy="68" r="2.8" className={isFault ? 'fill-rose-600' : 'fill-amber-600'} />
+              <circle cx="526" cy="142" r="2.8" className="fill-slate-500" />
+              <line x1="526" y1="68" x2="526" y2="99" className="stroke-slate-600 dark:stroke-slate-400" strokeWidth="1.6" />
+              <line x1="514" y1="99" x2="538" y2="99" className="stroke-slate-800 dark:stroke-slate-200" strokeWidth="2.2" />
+              <path d="M 514,111 Q 526,105 538,111" fill="none" className="stroke-slate-800 dark:stroke-slate-200" strokeWidth="2" />
+              <line x1="526" y1="108" x2="526" y2="142" className="stroke-slate-600 dark:stroke-slate-400" strokeWidth="1.6" />
+              <text x="514" y="92" fontFamily="IBM Plex Mono, monospace" fontSize="9" fontWeight="700" className="fill-amber-700 dark:fill-amber-400">+</text>
+              <text x="543" y="102" fontFamily="IBM Plex Mono, monospace" fontSize="9" fontWeight="700" className="fill-slate-900 dark:fill-slate-100">C1</text>
+              <text x="543" y="114" fontFamily="IBM Plex Mono, monospace" fontSize="8" className="fill-slate-500 dark:fill-slate-400">100µF</text>
+            </g>
+
+            {/* C2 + C9..C20 Local 100 nF Ceramic Decoupling */}
+            <g onClick={() => setActiveStageId('decouple')} className="cursor-pointer">
+              <circle cx="614" cy="68" r="2.8" className={isFault ? 'fill-rose-600' : 'fill-amber-600'} />
+              <circle cx="614" cy="142" r="2.8" className="fill-slate-500" />
+              <line x1="614" y1="68" x2="614" y2="100" className="stroke-slate-600 dark:stroke-slate-400" strokeWidth="1.6" />
+              <line x1="603" y1="100" x2="625" y2="100" className="stroke-slate-800 dark:stroke-slate-200" strokeWidth="2" />
+              <line x1="603" y1="108" x2="625" y2="108" className="stroke-slate-800 dark:stroke-slate-200" strokeWidth="2" />
+              <line x1="614" y1="108" x2="614" y2="142" className="stroke-slate-600 dark:stroke-slate-400" strokeWidth="1.6" />
+              <text x="631" y="98" fontFamily="IBM Plex Mono, monospace" fontSize="8.5" fontWeight="700" className="fill-slate-900 dark:fill-slate-100">C2, C9–20</text>
+              <text x="631" y="110" fontFamily="IBM Plex Mono, monospace" fontSize="7.8" className="fill-slate-500 dark:fill-slate-400">13× 100nF</text>
+              <text x="631" y="121" fontFamily="IBM Plex Mono, monospace" fontSize="7.4" className="fill-slate-500 dark:fill-slate-400">(≤6mm/IC)</text>
+            </g>
+
+            {/* R1 (330 Ω) + LED1 Green Power Indicator */}
+            <g onClick={() => setActiveStageId('decouple')} className="cursor-pointer">
+              <circle cx="726" cy="68" r="2.8" className={isFault ? 'fill-rose-600' : 'fill-amber-600'} />
+              <circle cx="726" cy="142" r="2.8" className="fill-slate-500" />
+              <line x1="726" y1="68" x2="726" y2="79" className="stroke-slate-600 dark:stroke-slate-400" strokeWidth="1.5" />
+              <rect x="720" y="79" width="12" height="24" rx="1" className="fill-white dark:fill-[#111620] stroke-slate-700 dark:stroke-slate-300" strokeWidth="1.2" />
+              <line x1="726" y1="103" x2="726" y2="114" className="stroke-slate-600 dark:stroke-slate-400" strokeWidth="1.5" />
+              <polygon
+                points="717,114 735,114 726,130"
+                className={
+                  isRailPowered
+                    ? 'fill-emerald-500/80 stroke-emerald-700 dark:stroke-emerald-300'
+                    : 'fill-white dark:fill-[#111620] stroke-slate-600 dark:stroke-slate-400'
+                }
+                strokeWidth="1.3"
+              />
+              <line x1="717" y1="130" x2="735" y2="130" className="stroke-slate-700 dark:stroke-slate-300" strokeWidth="1.5" />
+              <line x1="726" y1="130" x2="726" y2="142" className="stroke-slate-600 dark:stroke-slate-400" strokeWidth="1.5" />
+              <text x="741" y="92" fontFamily="IBM Plex Mono, monospace" fontSize="8.5" fontWeight="700" className="fill-slate-900 dark:fill-slate-100">R1 330Ω</text>
+              <text x="741" y="124" fontFamily="IBM Plex Mono, monospace" fontSize="8.5" fontWeight="700" className={isRailPowered ? 'fill-emerald-700 dark:fill-emerald-400' : 'fill-slate-500'}>
+                LED1 {isRailPowered ? 'ON' : 'OFF'}
+              </text>
+            </g>
+
+            {/* ==================== LOWER SECTION: POR & RESET CHAIN ==================== */}
+            {/* Clickable Zone: POR RC & BTN_RST */}
+            <rect
+              x="16"
+              y="206"
+              width="354"
+              height="122"
+              rx="3"
+              strokeWidth="1.1"
+              strokeDasharray="3 2"
+              onClick={() => setActiveStageId('por_rc')}
+              className={`cursor-pointer transition-colors ${zoneRing('por_rc')}`}
+            />
+            {/* Clickable Zone: U2B Schmitt Inverter */}
+            <rect
+              x="378"
+              y="206"
+              width="162"
+              height="122"
+              rx="3"
+              strokeWidth="1.1"
+              strokeDasharray="3 2"
+              onClick={() => setActiveStageId('u2b')}
+              className={`cursor-pointer transition-colors ${zoneRing('u2b')}`}
+            />
+            {/* Clickable Zone: U9A OR Gate */}
+            <rect
+              x="548"
+              y="206"
+              width="256"
+              height="122"
+              rx="3"
+              strokeWidth="1.1"
+              strokeDasharray="3 2"
+              onClick={() => setActiveStageId('u9a')}
+              className={`cursor-pointer transition-colors ${zoneRing('u9a')}`}
+            />
+
+            {/* VCC tap into R5 (10 kΩ) */}
+            <g onClick={() => setActiveStageId('por_rc')} className="cursor-pointer">
+              <text x="86" y="220" textAnchor="middle" fontFamily="IBM Plex Mono, monospace" fontSize="8.5" fontWeight="700" className="fill-amber-700 dark:fill-amber-400">
+                VCC (+5.0V)
+              </text>
+              <line x1="86" y1="224" x2="86" y2="233" className={railStroke} strokeWidth="1.7" />
+              <rect x="80" y="233" width="12" height="24" rx="1" className="fill-white dark:fill-[#111620] stroke-slate-700 dark:stroke-slate-300" strokeWidth="1.2" />
+              <text x="100" y="248" fontFamily="IBM Plex Mono, monospace" fontSize="8.5" fontWeight="700" className="fill-slate-900 dark:fill-slate-100">R5 10kΩ</text>
+              <line x1="86" y1="257" x2="86" y2="269" className={porNodeStroke} strokeWidth="1.8" />
+
+              {/* BTN_RST Pushbutton to GND */}
+              <circle cx="86" cy="269" r="3" className="fill-amber-600" />
+              <line x1="86" y1="269" x2="86" y2="282" className="stroke-slate-600 dark:stroke-slate-400" strokeWidth="1.5" />
+              <circle cx="86" cy="284" r="2.4" className="fill-white dark:fill-[#111620] stroke-slate-700 dark:stroke-slate-300" strokeWidth="1.2" />
+              <circle cx="86" cy="304" r="2.4" className="fill-white dark:fill-[#111620] stroke-slate-700 dark:stroke-slate-300" strokeWidth="1.2" />
+              <line
+                x1={resolvedMode === 'btn_rst' ? '86' : '76'}
+                y1="284"
+                x2={resolvedMode === 'btn_rst' ? '86' : '76'}
+                y2="304"
+                className={resolvedMode === 'btn_rst' ? 'stroke-rose-600 dark:stroke-rose-400' : 'stroke-slate-700 dark:stroke-slate-300'}
+                strokeWidth="2.2"
+              />
+              <line x1="66" y1="294" x2={resolvedMode === 'btn_rst' ? '85' : '76'} y2="294" className="stroke-slate-600 dark:stroke-slate-400" strokeWidth="1.4" />
+              <line x1="86" y1="306" x2="86" y2="318" className="stroke-slate-500" strokeWidth="1.5" />
+              <line x1="77" y1="318" x2="95" y2="318" className="stroke-slate-600 dark:stroke-slate-400" strokeWidth="1.6" />
+              <line x1="81" y1="322" x2="91" y2="322" className="stroke-slate-600 dark:stroke-slate-400" strokeWidth="1.2" />
+              <text x="26" y="290" fontFamily="IBM Plex Mono, monospace" fontSize="8.5" fontWeight="700" className={resolvedMode === 'btn_rst' ? 'fill-rose-600 dark:fill-rose-400' : 'fill-slate-900 dark:fill-slate-100'}>
+                BTN_RST
+              </text>
+              <text x="26" y="302" fontFamily="IBM Plex Mono, monospace" fontSize="7.5" className="fill-slate-500 dark:fill-slate-400">
+                {resolvedMode === 'btn_rst' ? 'PRESSED' : 'OPEN'}
+              </text>
+
+              {/* Wire BTN_RST_RAW -> R33 (2.2 kΩ) -> BTN_RST_FILT */}
+              <line x1="86" y1="269" x2="178" y2="269" className={porNodeStroke} strokeWidth="2" />
+              <text x="134" y="263" textAnchor="middle" fontFamily="IBM Plex Mono, monospace" fontSize="7.5" className="fill-slate-500 dark:fill-slate-400">
+                BTN_RST_RAW
+              </text>
+              <rect x="178" y="263" width="46" height="12" rx="1" className="fill-white dark:fill-[#111620] stroke-slate-700 dark:stroke-slate-300" strokeWidth="1.2" />
+              <text x="201" y="256" textAnchor="middle" fontFamily="IBM Plex Mono, monospace" fontSize="8.5" fontWeight="700" className="fill-slate-900 dark:fill-slate-100">
+                R33 2.2kΩ
+              </text>
+              <line x1="224" y1="269" x2="404" y2="269" className={porNodeStroke} strokeWidth="2" />
+              <text x="326" y="261" textAnchor="middle" fontFamily="IBM Plex Mono, monospace" fontSize="7.8" className="fill-slate-600 dark:fill-slate-400">
+                BTN_RST_FILT
+              </text>
+
+              {/* C6 (100 nF) POR Timing Cap to GND */}
+              <circle cx="272" cy="269" r="3" className="fill-amber-600" />
+              <line x1="272" y1="269" x2="272" y2="288" className="stroke-slate-600 dark:stroke-slate-400" strokeWidth="1.6" />
+              <line x1="261" y1="288" x2="283" y2="288" className="stroke-slate-800 dark:stroke-slate-200" strokeWidth="2" />
+              <line x1="261" y1="295" x2="283" y2="295" className="stroke-slate-800 dark:stroke-slate-200" strokeWidth="2" />
+              <line x1="272" y1="295" x2="272" y2="318" className="stroke-slate-500" strokeWidth="1.5" />
+              <line x1="263" y1="318" x2="281" y2="318" className="stroke-slate-600 dark:stroke-slate-400" strokeWidth="1.6" />
+              <line x1="267" y1="322" x2="277" y2="322" className="stroke-slate-600 dark:stroke-slate-400" strokeWidth="1.2" />
+              <text x="288" y="292" fontFamily="IBM Plex Mono, monospace" fontSize="8.5" fontWeight="700" className="fill-slate-900 dark:fill-slate-100">C6 100nF</text>
+              <text x="288" y="304" fontFamily="IBM Plex Mono, monospace" fontSize="7.8" className={isResetActive ? 'fill-sky-700 dark:fill-sky-400 font-semibold' : 'fill-slate-500 dark:fill-slate-400'}>
+                {resolvedMode === 'por_boot' ? '0→3.15V' : resolvedMode === 'btn_rst' ? '0.0V' : isFault || isPowerOffLive ? '0.0V' : '+5.00V'}
+              </text>
+            </g>
+
+            {/* U2B 74HC14N Schmitt Trigger Inverter (Pin 3 -> Pin 4) */}
+            <g onClick={() => setActiveStageId('u2b')} className="cursor-pointer">
+              <polygon
+                points="404,244 404,294 456,269"
+                className="fill-white dark:fill-[#111620] stroke-slate-800 dark:stroke-slate-200"
+                strokeWidth="1.5"
+              />
+              <circle cx="461" cy="269" r="4.5" className="fill-white dark:fill-[#111620] stroke-slate-800 dark:stroke-slate-200" strokeWidth="1.4" />
+              {/* Hysteresis loop symbol inside Schmitt gate */}
+              <path
+                d="M 414,276 L 424,276 L 428,262 L 434,262 M 419,276 L 423,262 L 430,262"
+                fill="none"
+                className="stroke-amber-700 dark:stroke-amber-400"
+                strokeWidth="1.2"
+              />
+              <text x="398" y="264" textAnchor="end" fontFamily="IBM Plex Mono, monospace" fontSize="7.5" className="fill-slate-500">3</text>
+              <text x="470" y="264" fontFamily="IBM Plex Mono, monospace" fontSize="7.5" className="fill-slate-500">4</text>
+              <text x="430" y="236" textAnchor="middle" fontFamily="IBM Plex Mono, monospace" fontSize="9.5" fontWeight="700" className="fill-slate-900 dark:fill-slate-100">
+                U2B · 74HC14N
+              </text>
+              <text x="430" y="309" textAnchor="middle" fontFamily="IBM Plex Mono, monospace" fontSize="7.8" className="fill-slate-500 dark:fill-slate-400">
+                ΔV_hyst ≈ 1.55V
+              </text>
+
+              {/* Wire Pin 4 -> U9A Pin 2 (RST_PULSE) */}
+              <line x1="466" y1="269" x2="594" y2="269" className={resetOutStroke} strokeWidth="2.1" />
+              <text x="530" y="261" textAnchor="middle" fontFamily="IBM Plex Mono, monospace" fontSize="8" fontWeight="600" className={isResetActive ? 'fill-rose-600 dark:fill-rose-400' : 'fill-slate-500 dark:fill-slate-400'}>
+                RST_PULSE ({isResetActive ? '1' : '0'})
+              </text>
+            </g>
+
+            {/* U9A 74HC32N 2-Input OR Gate (Pin 1 MR_AUTO + Pin 2 RST_PULSE -> Pin 3 MR_ALL) */}
+            <g onClick={() => setActiveStageId('u9a')} className="cursor-pointer">
+              {/* Pin 1 input: MR_AUTO from 101 pulse stretcher */}
+              <line x1="556" y1="248" x2="594" y2="248" className="stroke-slate-400 dark:stroke-slate-600" strokeWidth="1.6" strokeDasharray="3 2" />
+              <text x="556" y="241" fontFamily="IBM Plex Mono, monospace" fontSize="7.5" className="fill-slate-500 dark:fill-slate-400">
+                MR_AUTO (101)
+              </text>
+              {/* OR Gate IEEE Body */}
+              <path
+                d="M 590,235 Q 604,258 590,281 L 616,281 Q 638,281 650,258 Q 638,235 616,235 Z"
+                className="fill-white dark:fill-[#111620] stroke-slate-800 dark:stroke-slate-200"
+                strokeWidth="1.5"
+              />
+              <text x="585" y="245" textAnchor="end" fontFamily="IBM Plex Mono, monospace" fontSize="7.5" className="fill-slate-500">1</text>
+              <text x="585" y="274" textAnchor="end" fontFamily="IBM Plex Mono, monospace" fontSize="7.5" className="fill-slate-500">2</text>
+              <text x="656" y="253" fontFamily="IBM Plex Mono, monospace" fontSize="7.5" className="fill-slate-500">3</text>
+              <text x="620" y="227" textAnchor="middle" fontFamily="IBM Plex Mono, monospace" fontSize="9.5" fontWeight="700" className="fill-slate-900 dark:fill-slate-100">
+                U9A · 74HC32N
+              </text>
+
+              {/* Output Wire -> MR_ALL Bus */}
+              <line x1="650" y1="258" x2="710" y2="258" className={resetOutStroke} strokeWidth="2.2" />
+              <rect
+                x="710"
+                y="237"
+                width="86"
+                height="42"
+                rx="2"
+                className={
+                  isResetActive
+                    ? 'fill-rose-50 dark:fill-rose-950/60 stroke-rose-600 dark:stroke-rose-400'
+                    : 'fill-white dark:fill-[#111620] stroke-slate-600 dark:stroke-slate-400'
+                }
+                strokeWidth="1.3"
+              />
+              <text x="753" y="254" textAnchor="middle" fontFamily="IBM Plex Mono, monospace" fontSize="9" fontWeight="700" className={isResetActive ? 'fill-rose-700 dark:fill-rose-300' : 'fill-slate-900 dark:fill-slate-100'}>
+                MR_ALL ({isResetActive ? '1' : '0'})
+              </text>
+              <text x="753" y="269" textAnchor="middle" fontFamily="IBM Plex Mono, monospace" fontSize="7.6" className="fill-slate-500 dark:fill-slate-400">
+                U4–U6 Pin 14
+              </text>
+            </g>
+          </svg>
+        </div>
+
+        {/* Interactive Stage Inspector & Clickable Schedule */}
+        <div className={`grid gap-3 ${compact ? 'grid-cols-1' : 'grid-cols-1 lg:grid-cols-[1.2fr_1fr]'}`}>
+          <div className="print-surface border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0D1119] rounded-[2px] p-3 flex flex-col gap-2">
+            <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-slate-200 dark:border-slate-800/80 pb-2">
+              <div className="flex flex-col gap-0.5 min-w-0">
+                <span className="font-mono text-xs font-semibold text-slate-900 dark:text-slate-100 print-ink">
+                  {activeStage.refLabel} · {activeStage.part}
+                </span>
+                <span className={`text-xs text-slate-600 dark:text-slate-400 ${isPureAr ? 'font-arabic' : ''}`} dir={isPureAr ? 'rtl' : 'ltr'}>
+                  {isPureAr ? activeStage.titleAr : activeStage.titleEn}
+                </span>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => onSpotlightRefs(activeStage.pcbRefs, activeStage.spotlightLabel)}
+                className="no-print inline-flex items-center gap-1 text-[11px] font-mono text-amber-700 dark:text-amber-400 hover:underline cursor-pointer shrink-0"
+              >
+                <Crosshair className="w-3 h-3" />
+                <span>Spotlight PCB</span>
+              </button>
+            </div>
+
+            <div className="font-mono text-[11px] flex flex-col gap-1 bg-slate-50 dark:bg-[#090C12] border border-slate-200/80 dark:border-slate-800/80 rounded-[2px] px-2.5 py-2">
+              <span className="text-slate-500 dark:text-slate-400">{activeStage.pinMap}</span>
+              <span
+                className={`font-semibold tabular-nums ${
+                  activeEval.tone === 'fault' || activeEval.tone === 'active'
+                    ? 'text-rose-700 dark:text-rose-400'
+                    : activeEval.tone === 'nominal'
+                      ? 'text-emerald-700 dark:text-emerald-400'
+                      : 'text-slate-600 dark:text-slate-400'
+                }`}
+              >
+                {activeEval.nodeReadout}
+              </span>
+            </div>
+
+            <div className="flex flex-col gap-1 text-xs text-slate-700 dark:text-slate-300 print-muted leading-relaxed">
+              {(showEn || !isPureAr) && <p dir="ltr">{activeEval.explainEn}</p>}
+              {(showAr || isPureAr) && (
+                <p dir="rtl" className="font-arabic leading-[1.75]">
+                  {activeEval.explainAr}
+                </p>
+              )}
+            </div>
+          </div>
+
+          <div className="print-surface border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0D1119] rounded-[2px] divide-y divide-slate-200/80 dark:divide-slate-800/80">
+            {POWER_STAGES.map((stage) => {
+              const ev = stage.evalStage(resolvedMode);
+              const selected = stage.id === activeStage.id;
+              return (
+                <button
+                  key={stage.id}
+                  type="button"
+                  onClick={() => setActiveStageId(stage.id)}
+                  className={`w-full text-left px-3 py-2 flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                    selected
+                      ? 'bg-amber-50/90 dark:bg-amber-500/12 print:bg-slate-100'
+                      : 'hover:bg-slate-50 dark:hover:bg-slate-800/40'
+                  }`}
+                >
+                  <div className="flex flex-col min-w-0 gap-0.5">
+                    <span className={`font-mono text-[11px] font-semibold truncate ${selected ? 'text-amber-800 dark:text-amber-300 print-ink' : 'text-slate-900 dark:text-slate-200 print-ink'}`}>
+                      {stage.refLabel}
+                    </span>
+                    <span className="font-mono text-[10px] text-slate-500 dark:text-slate-400 truncate">
+                      {ev.nodeReadout}
+                    </span>
+                  </div>
+                  <ArrowRight className={`w-3.5 h-3.5 shrink-0 ${selected ? 'text-amber-700 dark:text-amber-400' : 'text-slate-400'}`} />
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+
+      <figcaption className="text-xs text-slate-500 dark:text-slate-400 print-muted flex flex-wrap items-center justify-between gap-2">
+        <span dir="ltr" className="font-mono">
+          Fig. 2.1 — Interactive schematic of 5.00V power entry (J1/F1/SW1), D3 1N5819 reverse-polarity shunt crowbar, decoupling, and R5/R33/C6 → U2B → U9A Power-On Reset chain.
+        </span>
+        {isPureAr && (
+          <span dir="rtl" className="font-arabic">
+            شكل 2.1 — المخطط التفاعلي لمدخل 5.00V وحماية عكس القطبية D3 ومسار تصفير التشغيل (R5/R33/C6 ← U2B ← U9A).
+          </span>
+        )}
+      </figcaption>
+    </figure>
+  );
+};
+

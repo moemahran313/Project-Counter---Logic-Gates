@@ -57,6 +57,12 @@ const PcbBoardInspector3D = lazy(() =>
 const MIN_ZOOM = 0.85;
 const MAX_ZOOM = 5.0;
 
+export interface ExternalTraceRequest {
+  netName: string;
+  sourcePin?: string;
+  seq: number;
+}
+
 interface PcbCanvasProps {
   state: CircuitState;
   signals: DerivedSignals;
@@ -69,6 +75,7 @@ interface PcbCanvasProps {
   spotlightRefs?: string[];
   spotlightLabel?: string | null;
   onClearSpotlight?: () => void;
+  externalTraceRequest?: ExternalTraceRequest | null;
   rackDockMode?: 'bottom' | 'right';
   rackVisible?: boolean;
   onToggleRackDock?: () => void;
@@ -630,6 +637,7 @@ export const PcbCanvas: React.FC<PcbCanvasProps> = React.memo(({
   spotlightRefs,
   spotlightLabel,
   onClearSpotlight,
+  externalTraceRequest,
   rackDockMode = 'bottom',
   rackVisible = true,
   onToggleRackDock,
@@ -654,6 +662,7 @@ export const PcbCanvas: React.FC<PcbCanvasProps> = React.memo(({
   const [tracedNet, setTracedNet] = useState<TracedNetState | null>(null);
   const [ncNotice, setNcNotice] = useState<string | null>(null);
   const ncTimerRef = useRef<number | null>(null);
+  const lastExternalTraceSeqRef = useRef<number>(0);
   const [rv1Hovered, setRv1Hovered] = useState<boolean>(false);
   const [internalShowLabels, setInternalShowLabels] = useState<boolean>(false);
   const [backdrop, setBackdrop] = useState<StageBackdrop>(() => (theme === 'light' ? 'blueprint' : 'slate'));
@@ -780,6 +789,31 @@ export const PcbCanvas: React.FC<PcbCanvasProps> = React.memo(({
     if (!tracedNet) return null;
     return netContinuityIndex.get(tracedNet.netName) ?? null;
   }, [tracedNet, netContinuityIndex]);
+
+  // Honor external "Trace Net" links triggered from the Engineering Manual (works in both 2D & 3D)
+  useEffect(() => {
+    if (!externalTraceRequest || externalTraceRequest.seq === lastExternalTraceSeqRef.current) {
+      return;
+    }
+    lastExternalTraceSeqRef.current = externalTraceRequest.seq;
+    if (ncTimerRef.current !== null) {
+      window.clearTimeout(ncTimerRef.current);
+      ncTimerRef.current = null;
+    }
+    setNcNotice(null);
+    setContinuityMode(true);
+    setTracedNet({
+      netName: externalTraceRequest.netName,
+      sourcePin: externalTraceRequest.sourcePin,
+    });
+    if (continuityBeep) {
+      playContinuityBeep(
+        externalTraceRequest.netName === 'VCC' || externalTraceRequest.netName === 'GND'
+          ? 'rail'
+          : 'signal'
+      );
+    }
+  }, [externalTraceRequest, continuityBeep]);
 
   // Group routed copper segments by layer + netName for silky-smooth SVG rendering & instant net probing
   const groupedTracks = useMemo(() => {

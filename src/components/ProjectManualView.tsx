@@ -9,6 +9,7 @@ import {
   Printer,
   Search,
   X,
+  Zap,
 } from 'lucide-react';
 import { BOM_ITEMS, BomItem } from '../data/hardwareData';
 import type { CircuitState } from '../engine/circuitEngine';
@@ -17,6 +18,7 @@ import {
   DipPinoutGallery,
   LogicGateSchematicExplorer,
   ModernAcademyEmblemSlot,
+  PowerAndPorSchematicDiagram,
   StageSignalFlowDiagram,
   TimingAndDebounceDiagram,
 } from './ManualDiagrams';
@@ -40,6 +42,7 @@ interface ProjectManualViewProps {
   onChangeLocale?: (next: UiLocale) => void;
   onLaunchScenario: (scenario: ManualScenarioId) => void;
   onSpotlightRefs: (refs: string[], label: string) => void;
+  onTraceNet?: (netName: string, sourcePin?: string) => void;
   onToggleDock: () => void;
   onCloseDock?: () => void;
 }
@@ -457,6 +460,82 @@ const BOUNDARY_TRUTH_ROWS = [
   },
 ];
 
+// Unused CMOS Gate & Input Tie-Off Schedule (Table 4.3 — verified against KiCad & pcbBoardData.ts)
+const UNUSED_CMOS_TIEOFF_ROWS = [
+  {
+    ref: 'U2',
+    part: '74HC14N',
+    pkg: 'DIP-14',
+    used: '5 / 6 (U2A–U2E)',
+    unusedGates: 'U2F (Gate 6)',
+    tiedInputs: 'Pin 13 (6A) → GND',
+    openOutputs: 'Pin 12 (6Y) → NC',
+    reasonEn: 'Prevents unused Schmitt inverter input from floating into linear shoot-through.',
+    reasonAr: 'يمنع طفو مدخل عاكس شميت السادس ودخوله منطقة الاستهلاك الخطي.',
+    refs: ['U2'],
+  },
+  {
+    ref: 'U3',
+    part: '74HC157N',
+    pkg: 'DIP-16',
+    used: '1 / 4 (Ch. 1 + /G)',
+    unusedGates: 'Channels 2, 3, 4',
+    tiedInputs: 'Pins 5, 6, 10, 11, 13, 14 → GND',
+    openOutputs: 'Pins 7 (2Y), 9 (3Y), 12 (4Y) → NC',
+    reasonEn: 'Pins 15 (/G) + all 6 unused A/B data inputs tied directly to B.Cu GND plane.',
+    reasonAr: 'ربط الطرف 15 (/G) ومداخل القنوات 2 و3 و4 الستة بالأرضي GND مباشرة.',
+    refs: ['U3'],
+  },
+  {
+    ref: 'U4–U6',
+    part: '74HC192N',
+    pkg: 'DIP-16',
+    used: '3 / 3 Decades',
+    unusedGates: 'Parallel inputs P0–P3 & U6 carry/borrow',
+    tiedInputs: 'U6.15 (P0) → VCC; all other P (1,9,10,15) → GND',
+    openOutputs: 'U6 Pins 12 (/TCU), 13 (/TCD) → NC',
+    reasonEn: 'Hardwires constant 100 (0001_0000_0000) for /PL_ALL while leaving U6 cascade outputs open.',
+    reasonAr: 'يُثبّت قيمة التحميل المتوازي 100 ويترك مخارج الحمل والاستلاف غير المستخدمة في U6 مفتوحة.',
+    refs: ['U4', 'U5', 'U6'],
+  },
+  {
+    ref: 'U7',
+    part: '74HC08N',
+    pkg: 'DIP-14',
+    used: '4 / 4 (100% Full)',
+    unusedGates: 'None',
+    tiedInputs: '— (All inputs active)',
+    openOutputs: '— (All outputs active)',
+    reasonEn: 'All 4 AND gates utilized for direction clock-gating (U7A/B) and 101 rollover (U7C/D).',
+    reasonAr: 'جميع بوابات AND الأربع مستخدمة بالكامل دون أي أطراف فائضة.',
+    refs: ['U7'],
+  },
+  {
+    ref: 'U8',
+    part: '74HC04N',
+    pkg: 'DIP-14',
+    used: '4 / 6 (U8A–U8D)',
+    unusedGates: 'U8E, U8F',
+    tiedInputs: 'Pins 11 (5A), 13 (6A) → GND',
+    openOutputs: 'Pins 10 (5Y), 12 (6Y) → NC',
+    reasonEn: 'Eliminates parasitic MHz oscillation on the two spare unbuffered CMOS inverters.',
+    reasonAr: 'يمنع التذبذب الطفيلي عالي التردد في العاكسين الفائضين.',
+    refs: ['U8'],
+  },
+  {
+    ref: 'U9',
+    part: '74HC32N',
+    pkg: 'DIP-14',
+    used: '1 / 4 (U9A)',
+    unusedGates: 'U9B, U9C, U9D',
+    tiedInputs: 'Pins 4, 5, 9, 10, 12, 13 → GND',
+    openOutputs: 'Pins 6 (2Y), 8 (3Y), 11 (4Y) → NC',
+    reasonEn: 'Ties all 6 spare OR inputs to GND so static supply current stays below 20 µA.',
+    reasonAr: 'تأريض مداخل البوابات الثلاث الفائضة يحافظ على تيار السكون أقل من 20 µA.',
+    refs: ['U9'],
+  },
+];
+
 // Standard 74HC4511N segment decoding for digits 0..9
 const SEG_MAP: Record<number, { a: boolean; b: boolean; c: boolean; d: boolean; e: boolean; f: boolean; g: boolean }> = {
   0: { a: true, b: true, c: true, d: true, e: true, f: true, g: false },
@@ -480,6 +559,8 @@ const TROUBLESHOOT_ROWS = [
     fixEn: 'Verify center-positive +5.0V jack polarity, let F1 cool 10 s, and confirm 5161AS Pins 3 & 8 tie to GND.',
     fixAr: 'تأكد من قطبية +5.0V، انتظر 10 ثوانٍ ليبرد F1، وتأكد من توصيل الطرفين 3 و8 بالأرضي.',
     refs: ['J1', 'F1', 'D3', 'DS1', 'DS2', 'DS3'],
+    traceNet: 'VCC',
+    tracePin: 'SW1:2',
   },
   {
     symptomEn: 'Counter skips +2 or +3 per manual press',
@@ -489,15 +570,19 @@ const TROUBLESHOOT_ROWS = [
     fixEn: 'Verify C5 ties directly to U2 Pin 1 & GND and confirm U2 marking is 74HC14N.',
     fixAr: 'تأكد من لحام C5 بين الطرف 1 لـ U2 والأرضي وتأكد أن الشريحة U2 هي 74HC14N.',
     refs: ['BTN_CLK', 'C5', 'R4', 'R32', 'U2'],
+    traceNet: 'BTN_CLK_FILT',
+    tracePin: 'U2:1',
   },
   {
     symptomEn: 'Counter resets to 000 instead of 100 on DOWN wrap',
     symptomAr: 'العدّاد يصفّر إلى 000 بدل 100 عند النزول تحت الصفر',
     causeEn: 'Missing U8D (/H_Q3 interlock) or reversed cathode band on D1 / D2 pulse stretcher.',
     causeAr: 'غياب ربط بوابة U8D (/H_Q3) أو عكس اتجاه الدايود D1 أو D2.',
-    fixEn: 'Check D1/D2 cathode stripes face C7/C8 and confirm U7 Pin 10 connects to /H_Q3 (U8 Pin 11).',
-    fixAr: 'تأكد أن خط الكاثود في D1 وD2 متجه نحو C7 وC8 وأن الطرف 10 في U7 متصل بـ /H_Q3.',
+    fixEn: 'Check D1/D2 cathode stripes face C7/C8 and confirm U7 Pin 10 connects to /H_Q3 (U8 Pin 8).',
+    fixAr: 'تأكد أن خط الكاثود في D1 وD2 متجه نحو C7 وC8 وأن الطرف 10 في U7 متصل بـ /H_Q3 (الطرف 8 في U8).',
     refs: ['U8', 'U7', 'D1', 'D2', 'C7', 'C8'],
+    traceNet: '/H_Q3',
+    tracePin: 'U8:8',
   },
   {
     symptomEn: 'Single segment bar dark across a digit',
@@ -507,8 +592,310 @@ const TROUBLESHOOT_ROWS = [
     fixEn: 'Probe 74HC4511N segment output (~4.9V when active), then reflow the corresponding 330 Ω resistor.',
     fixAr: 'افحص جهد الخرج على طرف 74HC4511N (~4.9V عند النشاط) ثم أعد لحام مقاومة 330 Ω المقابلة.',
     refs: ['U10', 'U11', 'U12', 'R9', 'R16', 'R23'],
+    traceNet: 'DS3_DRV_A',
+    tracePin: 'U10:13',
   },
 ];
+
+type BenchProbeGroup = 'all' | 'power' | 'clock' | 'interlock' | 'display';
+
+interface BenchVoltageRow {
+  netName: string;
+  sourcePin: string;
+  pinLabel: string;
+  group: Exclude<BenchProbeGroup, 'all'>;
+  roleEn: string;
+  roleAr: string;
+  idle000: string;
+  countingUp: string;
+  at100Wrap: string;
+  resetHeld: string;
+}
+
+const BENCH_VOLTAGE_ROWS: BenchVoltageRow[] = [
+  {
+    netName: 'VCC',
+    sourcePin: 'SW1:2',
+    pinLabel: 'SW1:2 · U4–U12:16',
+    group: 'power',
+    roleEn: 'Switched +5.00 V regulated CMOS rail',
+    roleAr: 'خط التغذية الرئيسي +5.00 V بعد مفتاح SW1',
+    idle000: '+5.00 V (1)',
+    countingUp: '+5.00 V (1)',
+    at100Wrap: '+5.00 V (1)',
+    resetHeld: '+5.00 V (1)',
+  },
+  {
+    netName: 'TIM_CONT',
+    sourcePin: 'U1:5',
+    pinLabel: 'U1:5 · C4:1',
+    group: 'power',
+    roleEn: 'NE555P internal 2/3 VCC threshold reference',
+    roleAr: 'جهد المرجع الداخلي (⅔ VCC) لمذبذب NE555P',
+    idle000: '≈ 3.33 V',
+    countingUp: '≈ 3.33 V',
+    at100Wrap: '≈ 3.33 V',
+    resetHeld: '≈ 3.33 V',
+  },
+  {
+    netName: 'RST_PULSE',
+    sourcePin: 'U2:4',
+    pinLabel: 'U2:4 → U9:2',
+    group: 'power',
+    roleEn: 'Schmitt-cleaned POR & BTN_RST pulse',
+    roleAr: 'نبضة التصفير المنقّاة من U2B نحو بوابة U9A',
+    idle000: '0.00 V (0)',
+    countingUp: '0.00 V (0)',
+    at100Wrap: '0.00 V (0)',
+    resetHeld: '+5.00 V (1)',
+  },
+  {
+    netName: 'CLK_AUTO',
+    sourcePin: 'U1:3',
+    pinLabel: 'U1:3 → U3:3',
+    group: 'clock',
+    roleEn: 'NE555P astable square wave (0.46–9.7 Hz)',
+    roleAr: 'خرج مذبذب NE555P التلقائي',
+    idle000: '0↔5 V (~2.6 V avg)',
+    countingUp: '0↔5 V (~2.6 V avg)',
+    at100Wrap: '0↔5 V (~2.6 V avg)',
+    resetHeld: '0↔5 V (~2.6 V avg)',
+  },
+  {
+    netName: 'BTN_CLK_FILT',
+    sourcePin: 'U2:1',
+    pinLabel: 'U2:1 · C5:1',
+    group: 'clock',
+    roleEn: 'RC-filtered manual STEP input (active-LOW)',
+    roleAr: 'مدخل الخطوة اليدوية المرشّح قبل عاكس شميت U2A',
+    idle000: '+5.00 V (1)',
+    countingUp: '+5.00 V (0V press)',
+    at100Wrap: '+5.00 V (1)',
+    resetHeld: '+5.00 V (1)',
+  },
+  {
+    netName: 'CLK_MAIN',
+    sourcePin: 'U3:4',
+    pinLabel: 'U3:4 → U7:1,4',
+    group: 'clock',
+    roleEn: 'Selected clock mux output (AUTO / MANUAL)',
+    roleAr: 'إشارة الساعة المختارة من الناخب U3',
+    idle000: '0.00 V (MAN idle)',
+    countingUp: '0↔5 V Pulse',
+    at100Wrap: '0↔5 V Pulse',
+    resetHeld: '0↔5 V (ignored)',
+  },
+  {
+    netName: 'DIR_SEL',
+    sourcePin: 'SW3:2',
+    pinLabel: 'SW3:2 → U7:2, U8:1',
+    group: 'clock',
+    roleEn: 'UP / DOWN direction bus (+5V UP, 0V DOWN)',
+    roleAr: 'إشارة اتجاه العد (+5V تصاعدي، 0V تنازلي)',
+    idle000: '+5.00 V (UP)',
+    countingUp: '+5.00 V (UP)',
+    at100Wrap: '5V UP / 0V DN',
+    resetHeld: '+5.00 V (UP)',
+  },
+  {
+    netName: 'CPU_IN',
+    sourcePin: 'U4:5',
+    pinLabel: 'U8:4 → U4:5',
+    group: 'clock',
+    roleEn: 'Units UP clock (idle-HIGH, counts on ↑ edge)',
+    roleAr: 'ساعة العد التصاعدي للآحاد (خمول 5V، عد عند ↑)',
+    idle000: '+5.00 V (1)',
+    countingUp: '5→0→5 V Pulse',
+    at100Wrap: '5→0→5 V (UP)',
+    resetHeld: '+5.00 V (1)',
+  },
+  {
+    netName: 'CPD_IN',
+    sourcePin: 'U4:4',
+    pinLabel: 'U8:6 → U4:4',
+    group: 'clock',
+    roleEn: 'Units DOWN clock (idle-HIGH, counts on ↑ edge)',
+    roleAr: 'ساعة العد التنازلي للآحاد (خمول 5V، عد عند ↑)',
+    idle000: '+5.00 V (1)',
+    countingUp: '+5.00 V (1 in UP)',
+    at100Wrap: '5→0→5 V (DN)',
+    resetHeld: '+5.00 V (1)',
+  },
+  {
+    netName: 'U4_TCU',
+    sourcePin: 'U4:12',
+    pinLabel: 'U4:12 → U5:5',
+    group: 'interlock',
+    roleEn: 'Units terminal-count carry into Tens CPU',
+    roleAr: 'نبضة الحمل من الآحاد (U4) إلى ساعة العشرات (U5)',
+    idle000: '+5.00 V (1)',
+    countingUp: '0V Pulse @ 9→0',
+    at100Wrap: '+5.00 V (1)',
+    resetHeld: '+5.00 V (1)',
+  },
+  {
+    netName: 'U5_TCU',
+    sourcePin: 'U5:12',
+    pinLabel: 'U5:12 → U6:5',
+    group: 'interlock',
+    roleEn: 'Tens terminal-count carry into Hundreds CPU',
+    roleAr: 'نبضة الحمل من العشرات (U5) إلى ساعة المئات (U6)',
+    idle000: '+5.00 V (1)',
+    countingUp: '0V Pulse @ 99→100',
+    at100Wrap: '+5.00 V (1)',
+    resetHeld: '+5.00 V (1)',
+  },
+  {
+    netName: 'H_Q0',
+    sourcePin: 'U6:3',
+    pinLabel: 'U6:3 → U7:9, U12:7',
+    group: 'interlock',
+    roleEn: 'Hundreds BCD bit 0 (HIGH only when digit = 1)',
+    roleAr: 'بت المئات H_Q0 (يرتفع إلى 5V عند العدد 100)',
+    idle000: '0.00 V (0)',
+    countingUp: '0.00 V (001–099)',
+    at100Wrap: '+5.00 V (1 @ 100)',
+    resetHeld: '0.00 V (0)',
+  },
+  {
+    netName: '/H_Q3',
+    sourcePin: 'U8:8',
+    pinLabel: 'U8:8 → U7:10',
+    group: 'interlock',
+    roleEn: 'Transient-999 lockout gating U7C',
+    roleAr: 'قفل منع التصفير الخاطئ عند الاستلاف اللحظي 999',
+    idle000: '+5.00 V (1)',
+    countingUp: '+5.00 V (1)',
+    at100Wrap: '5V (0V @ 999)',
+    resetHeld: '+5.00 V (1)',
+  },
+  {
+    netName: 'OVER_100',
+    sourcePin: 'U7:11',
+    pinLabel: 'U7:11 → D1:2',
+    group: 'interlock',
+    roleEn: 'Rollover detector (H_Q0 · /H_Q3 · U_Q0)',
+    roleAr: 'كاشف تجاوز المئة (101) لتشغيل مطيل التصفير',
+    idle000: '0.00 V (0)',
+    countingUp: '0.00 V (0)',
+    at100Wrap: '0V (5V spike @101)',
+    resetHeld: '0.00 V (0)',
+  },
+  {
+    netName: 'MR_ALL',
+    sourcePin: 'U9:3',
+    pinLabel: 'U9:3 → U4/5/6:14',
+    group: 'interlock',
+    roleEn: 'Global async Master Reset (1.0 µs @ 101→000)',
+    roleAr: 'التصفير الشامل للشرائح الثلاث (نشط عند 5V)',
+    idle000: '0.00 V (0)',
+    countingUp: '0.00 V (0)',
+    at100Wrap: '+5V (1µs @ 101→0)',
+    resetHeld: '+5.00 V (1)',
+  },
+  {
+    netName: '/PL_ALL',
+    sourcePin: 'U2:10',
+    pinLabel: 'U2:10 → U4/5/6:11',
+    group: 'interlock',
+    roleEn: 'Global async Parallel Load 100 (active-LOW 1.0 µs)',
+    roleAr: 'التحميل المتوازي للقيمة 100 (نشط عند 0V)',
+    idle000: '+5.00 V (1)',
+    countingUp: '+5.00 V (1)',
+    at100Wrap: '0V (1µs @ 000→100)',
+    resetHeld: '+5.00 V (1)',
+  },
+  {
+    netName: 'DS3_DRV_A',
+    sourcePin: 'U10:13',
+    pinLabel: 'U10:13 → R23:2',
+    group: 'display',
+    roleEn: 'Units 74HC4511N Seg-a output (DS3:7 ≈ 2.0 V lit)',
+    roleAr: 'خرج مقطع a في U10 قبل مقاومة 330 Ω (أنود DS3 ≈ 2V)',
+    idle000: '+4.90 V (Lit)',
+    countingUp: '4.9V / 0V (BCD)',
+    at100Wrap: '+4.90 V (0 lit)',
+    resetHeld: '+4.90 V (0 lit)',
+  },
+];
+
+const QUICK_TRACE_SIGNALS: Array<{ netName: string; sourcePin: string; noteEn: string; noteAr: string }> = [
+  { netName: 'MR_ALL', sourcePin: 'U9:3', noteEn: 'Master Reset Bus', noteAr: 'خط التصفير' },
+  { netName: '/PL_ALL', sourcePin: 'U2:10', noteEn: 'Load-100 Bus', noteAr: 'تحميل 100' },
+  { netName: 'U4_TCU', sourcePin: 'U4:12', noteEn: 'Units Carry', noteAr: 'حمل الآحاد' },
+  { netName: 'OVER_100', sourcePin: 'U7:11', noteEn: '101 Detect', noteAr: 'كاشف 101' },
+  { netName: 'CLK_MAIN', sourcePin: 'U3:4', noteEn: 'Muxed Clock', noteAr: 'الساعة' },
+  { netName: 'CPU_IN', sourcePin: 'U4:5', noteEn: 'UP Clock', noteAr: 'ساعة الصعود' },
+];
+
+function evaluateLiveBenchNode(
+  netName: string,
+  liveState: CircuitState | undefined
+): { label: string; tone: 'high' | 'low' | 'pulse' | 'analog' | 'off' } | null {
+  if (!liveState) return null;
+  if (!liveState.powerOn) return { label: '0.00 V (OFF)', tone: 'off' };
+
+  const clkMain = liveState.modeAuto ? liveState.clkAutoLevel : liveState.clkManualLevel;
+  const cpuIn = !(clkMain && liveState.dirUp);
+  const cpdIn = !(clkMain && !liveState.dirUp);
+  const mrActive = liveState.btnRstPressed || liveState.mrPulseActive;
+  const plActive = liveState.plPulseActive;
+  const hQ0 = (liveState.hundreds & 1) === 1;
+  const uSegA = SEG_MAP[liveState.units]?.a ?? false;
+
+  switch (netName) {
+    case 'VCC':
+      return { label: '+5.00 V · 1', tone: 'high' };
+    case 'TIM_CONT':
+      return { label: '≈ 3.33 V', tone: 'analog' };
+    case 'RST_PULSE':
+      return liveState.btnRstPressed
+        ? { label: '+5.00 V · 1', tone: 'pulse' }
+        : { label: '0.00 V · 0', tone: 'low' };
+    case 'CLK_AUTO':
+      return liveState.clkAutoLevel
+        ? { label: '+5.00 V · 1', tone: 'high' }
+        : { label: '0.00 V · 0', tone: 'low' };
+    case 'BTN_CLK_FILT':
+      return liveState.btnClkPressed
+        ? { label: '0.00 V · 0', tone: 'pulse' }
+        : { label: '+5.00 V · 1', tone: 'high' };
+    case 'CLK_MAIN':
+      return clkMain ? { label: '+5.00 V · 1', tone: 'high' } : { label: '0.00 V · 0', tone: 'low' };
+    case 'DIR_SEL':
+      return liveState.dirUp
+        ? { label: '+5.00 V · UP', tone: 'high' }
+        : { label: '0.00 V · DN', tone: 'low' };
+    case 'CPU_IN':
+      return cpuIn ? { label: '+5.00 V · 1', tone: 'high' } : { label: '0.00 V · 0', tone: 'pulse' };
+    case 'CPD_IN':
+      return cpdIn ? { label: '+5.00 V · 1', tone: 'high' } : { label: '0.00 V · 0', tone: 'pulse' };
+    case 'U4_TCU':
+      return liveState.units === 9 && !cpuIn
+        ? { label: '0.00 V · 0', tone: 'pulse' }
+        : { label: '+5.00 V · 1', tone: 'high' };
+    case 'U5_TCU':
+      return liveState.tens === 9 && liveState.units === 9 && !cpuIn
+        ? { label: '0.00 V · 0', tone: 'pulse' }
+        : { label: '+5.00 V · 1', tone: 'high' };
+    case 'H_Q0':
+      return hQ0 ? { label: '+5.00 V · 1', tone: 'high' } : { label: '0.00 V · 0', tone: 'low' };
+    case '/H_Q3':
+      return plActive ? { label: '0.00 V · 0', tone: 'pulse' } : { label: '+5.00 V · 1', tone: 'high' };
+    case 'OVER_100':
+      return liveState.mrPulseActive && !liveState.btnRstPressed
+        ? { label: '+5.00 V · 1', tone: 'pulse' }
+        : { label: '0.00 V · 0', tone: 'low' };
+    case 'MR_ALL':
+      return mrActive ? { label: '+5.00 V · 1', tone: 'pulse' } : { label: '0.00 V · 0', tone: 'low' };
+    case '/PL_ALL':
+      return plActive ? { label: '0.00 V · 0', tone: 'pulse' } : { label: '+5.00 V · 1', tone: 'high' };
+    case 'DS3_DRV_A':
+      return uSegA ? { label: '+4.90 V · ON', tone: 'high' } : { label: '0.00 V · OFF', tone: 'low' };
+    default:
+      return null;
+  }
+}
 
 const LAB_CHECKLIST_KEY = 'bcd_project_lab_checklist_v2';
 
@@ -703,6 +1090,7 @@ export const ProjectManualView: React.FC<ProjectManualViewProps> = ({
   onChangeLocale,
   onLaunchScenario,
   onSpotlightRefs,
+  onTraceNet,
   onToggleDock,
   onCloseDock,
 }) => {
@@ -726,9 +1114,17 @@ export const ProjectManualView: React.FC<ProjectManualViewProps> = ({
   const [activeChapterId, setActiveChapterId] = useState<string>(CHAPTERS[0].id);
   const [readProgress, setReadProgress] = useState<number>(0);
   const [explorerVal, setExplorerVal] = useState<number>(42);
+  const [pinoutPkgId, setPinoutPkgId] = useState<string>('74hc192');
+  const [benchProbeGroup, setBenchProbeGroup] = useState<BenchProbeGroup>('all');
   const [bomCategory, setBomCategory] = useState<BomFilterCategory>('All');
   const [bomQuery, setBomQuery] = useState<string>('');
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+
+  const jumpToPinoutPackage = (pkgId: string) => {
+    setPinoutPkgId(pkgId);
+    const el = document.getElementById('manual-pinout-gallery');
+    el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  };
 
   const [checkedItems, setCheckedItems] = useState<Record<string, boolean>>(() => {
     try {
@@ -1210,6 +1606,16 @@ export const ProjectManualView: React.FC<ProjectManualViewProps> = ({
           </div>
         </div>
 
+        {/* Fig. 2.1: Interactive Power Entry, D3 Crowbar Protection & POR Schematic */}
+        <PowerAndPorSchematicDiagram
+          liveState={liveState}
+          compact={isDocked}
+          onSpotlightRefs={onSpotlightRefs}
+          isPureAr={isPureAr}
+          showEn={showEn}
+          showAr={showAr}
+        />
+
         <TechnicalEquation
           index="Eq. 2.1"
           labelEn="Power-On Reset (POR) RC Time Constant & Threshold Duration"
@@ -1398,8 +1804,14 @@ export const ProjectManualView: React.FC<ProjectManualViewProps> = ({
           </div>
         </div>
 
-        {/* Fig. 4.1: Crisp DIP Package Pinouts */}
-        <DipPinoutGallery compact={isDocked} onSpotlightRefs={onSpotlightRefs} isPureAr={isPureAr} />
+        {/* Fig. 4.1: Complete Active DIP IC & 5161AS 7-Segment Pinout Reference */}
+        <DipPinoutGallery
+          compact={isDocked}
+          onSpotlightRefs={onSpotlightRefs}
+          isPureAr={isPureAr}
+          activeId={pinoutPkgId}
+          onChangeActiveId={setPinoutPkgId}
+        />
 
         <TechnicalEquation
           index="Eq. 4.1"
@@ -1544,6 +1956,83 @@ export const ProjectManualView: React.FC<ProjectManualViewProps> = ({
             </table>
           </div>
         </div>
+
+        {/* Table 4.3 — Unused CMOS Gate & Input Tie-Off Schedule */}
+        <div className="flex flex-col gap-2.5 pt-2 print-avoid-break">
+          <div className="flex flex-col gap-1">
+            <div className="flex flex-wrap items-baseline justify-between gap-2 text-xs text-slate-600 dark:text-slate-400">
+              <span className="font-medium text-slate-900 dark:text-slate-200 print-ink">
+                {isPureAr
+                  ? 'جدول 4.3 — جدول ربط البوابات والأطراف غير المستخدمة في شرائح 74HC CMOS'
+                  : 'Table 4.3 — Unused CMOS Gate & Input Tie-Off Schedule (Zero Floating Inputs)'}
+              </span>
+              <span dir="ltr" className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
+                Inputs → GND/VCC · Outputs → NC
+              </span>
+            </div>
+            {showEn && (
+              <p dir="ltr" className="text-xs text-slate-600 dark:text-slate-400 print-muted leading-relaxed">
+                High-speed <span className="font-mono">74HC</span> CMOS inputs have <LatexMath math="> 10^{12}\;\Omega" /> impedance: leaving any unused input floating lets its gate drift near <LatexMath math="V_{CC}/2" />, biasing both P- and N-channel MOSFETs on simultaneously (shoot-through current, heating, and MHz oscillation). Every spare input on <span className="font-mono">U2, U3, U8, U9</span> is hard-tied to <span className="font-mono">GND</span> while unused outputs remain strictly open (<span className="font-mono">NC</span>).
+              </p>
+            )}
+            {showAr && (
+              <p dir="rtl" className="text-xs text-slate-600 dark:text-slate-400 print-muted font-arabic leading-relaxed">
+                تتمتع مداخل <span dir="ltr" className="tech-ltr">74HC CMOS</span> بممانعة فائقة، لذا فإن ترك أي مدخل غير مستخدم عائماً يدفع الترانزستورات للعمل في المنطقة الخطية مسبباً سحب تيار وتذبذباً وحرارة؛ لذلك رُبطت جميع المداخل الفائضة في <span dir="ltr" className="tech-ltr">U2, U3, U8, U9</span> مباشرة بالأرضي <span dir="ltr" className="tech-ltr">GND</span> مع ترك المخارج غير المستخدمة مفتوحة (<span dir="ltr" className="tech-ltr">NC</span>).
+              </p>
+            )}
+          </div>
+
+          <div className="overflow-x-auto print:overflow-visible border-y border-slate-200 dark:border-slate-800/90 bg-white dark:bg-transparent">
+            <table className="w-full text-left border-collapse text-xs" dir="ltr">
+              <thead className="sticky print:static top-0 bg-slate-50/95 dark:bg-[#0D1119]/95 backdrop-blur-xs border-b border-slate-200 dark:border-slate-800">
+                <tr className="text-[11px] font-mono text-slate-600 dark:text-slate-400">
+                  <th className="py-2 pe-3 font-medium whitespace-nowrap">IC / Part</th>
+                  <th className="py-2 px-2 font-medium whitespace-nowrap">Used</th>
+                  <th className="py-2 px-2 font-medium whitespace-nowrap">Unused Inputs Tied</th>
+                  <th className="py-2 px-2 font-medium whitespace-nowrap">Unused Outputs</th>
+                  <th className="py-2 ps-2 font-medium text-right whitespace-nowrap no-print">PCB</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200/80 dark:divide-slate-800/60">
+                {UNUSED_CMOS_TIEOFF_ROWS.map((row) => (
+                  <tr key={row.ref} className="hover:bg-slate-50 dark:hover:bg-slate-800/35 align-top">
+                    <td className="py-2.5 pe-3 whitespace-nowrap">
+                      <div className="font-mono font-semibold text-amber-700 dark:text-amber-400 print-ink">
+                        {row.ref} · {row.part}
+                      </div>
+                      <div className="text-[10.5px] font-mono text-slate-500 dark:text-slate-400">{row.pkg}</div>
+                    </td>
+                    <td className="py-2.5 px-2 font-mono text-slate-800 dark:text-slate-200 print-ink whitespace-nowrap">
+                      <div>{row.used}</div>
+                      <div className="text-[10.5px] text-slate-500 dark:text-slate-400 font-sans">
+                        {row.unusedGates}
+                      </div>
+                    </td>
+                    <td className="py-2.5 px-2 font-mono text-slate-900 dark:text-slate-100 print-ink">
+                      <div>{row.tiedInputs}</div>
+                      <div className={`text-[11px] font-sans text-slate-600 dark:text-slate-400 print-muted mt-0.5 ${isPureAr ? 'font-arabic text-right' : ''}`} dir={isPureAr ? 'rtl' : 'ltr'}>
+                        {isPureAr ? row.reasonAr : row.reasonEn}
+                      </div>
+                    </td>
+                    <td className="py-2.5 px-2 font-mono text-slate-600 dark:text-slate-400 print-muted whitespace-nowrap">
+                      {row.openOutputs}
+                    </td>
+                    <td className="py-2.5 ps-2 text-right whitespace-nowrap no-print">
+                      <button
+                        type="button"
+                        onClick={() => onSpotlightRefs(row.refs, `${row.ref} (${row.part}) Unused Tie-Offs`)}
+                        className="inline-flex items-center gap-1 text-[11px] font-medium text-amber-700 dark:text-amber-400/90 hover:text-amber-800 dark:hover:text-amber-300 cursor-pointer"
+                      >
+                        <span>Spotlight</span>
+                        <ArrowRight className="w-3 h-3" />
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
       </section>
 
       {/* ==================== CHAPTER 05: 74HC4511 DECODERS & INTERACTIVE BCD LAB ==================== */}
@@ -1580,6 +2069,24 @@ export const ProjectManualView: React.FC<ProjectManualViewProps> = ({
               يُغذّي كل مخرج BCD (<span dir="ltr" className="tech-ltr">Q0–Q3</span>) مفكك شيفرة مستقلاً <span dir="ltr" className="tech-ltr text-slate-900 dark:text-slate-100 print-ink">74HC4511N (U10–U12)</span> في الوضع الشفاف (<LatexMath math="\overline{LT}=\overline{BI}=5.0\text{ V},\;LE=0\text{ V}" />) ليقود 21 مقاومة مستقلة بقيمة <LatexMath math="330\;\Omega" /> (<span dir="ltr" className="tech-ltr">R9–R29</span>) نحو شاشات <span dir="ltr" className="tech-ltr">5161AS</span>. وقد اختيرت هذه القيادة الثابتة بدلاً من المسح الزمني (<span dir="ltr" className="tech-ltr">Multiplexing</span>) لأنها تُلغي الوميض تماماً في التصوير، وتُبقي سحب التيار مستمراً هادئاً بلا نبضات عالية التردد، وتسمح بفحص كل مقطع على حدة مباشرة بالأفوميتر.
             </p>
           )}
+          <div className="no-print flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
+            <button
+              type="button"
+              onClick={() => jumpToPinoutPackage('5161as')}
+              className="inline-flex items-center gap-1 font-mono text-amber-700 dark:text-amber-400 hover:underline cursor-pointer"
+            >
+              <span>{isPureAr ? 'عرض مخطط أطراف شاشة 5161AS التفاعلي (شكل 4.1)' : 'Inspect Interactive 5161AS 10-Pin Wiring Diagram (Fig. 4.1)'}</span>
+              <ArrowRight className={`w-3 h-3 ${isPureAr ? 'rotate-180' : ''}`} />
+            </button>
+            <button
+              type="button"
+              onClick={() => jumpToPinoutPackage('74hc4511')}
+              className="inline-flex items-center gap-1 font-mono text-slate-600 dark:text-slate-400 hover:text-amber-700 dark:hover:text-amber-400 hover:underline cursor-pointer"
+            >
+              <span>{isPureAr ? 'مخطط 74HC4511N' : '74HC4511N Pinout'}</span>
+              <ArrowRight className={`w-3 h-3 ${isPureAr ? 'rotate-180' : ''}`} />
+            </button>
+          </div>
         </div>
 
         <TechnicalEquation
@@ -1938,14 +2445,28 @@ export const ProjectManualView: React.FC<ProjectManualViewProps> = ({
                           {row.symptomAr}
                         </div>
                       )}
-                      <button
-                        type="button"
-                        onClick={() => onSpotlightRefs(row.refs, row.symptomEn)}
-                        className="no-print mt-1.5 inline-flex items-center gap-1 text-[11px] text-amber-700 dark:text-amber-400/90 hover:text-amber-800 dark:hover:text-amber-300 cursor-pointer"
-                      >
-                        <span>{isPureAr ? 'تحديد المكونات' : 'Spotlight parts'}</span>
-                        <ArrowRight className={`w-3 h-3 ${isPureAr ? 'rotate-180' : ''}`} />
-                      </button>
+                      <div className="no-print mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1">
+                        <button
+                          type="button"
+                          onClick={() => onSpotlightRefs(row.refs, row.symptomEn)}
+                          className="inline-flex items-center gap-1 text-[11px] text-amber-700 dark:text-amber-400/90 hover:text-amber-800 dark:hover:text-amber-300 cursor-pointer"
+                        >
+                          <span>{isPureAr ? 'تحديد المكونات' : 'Spotlight parts'}</span>
+                          <ArrowRight className={`w-3 h-3 ${isPureAr ? 'rotate-180' : ''}`} />
+                        </button>
+                        {onTraceNet && (
+                          <button
+                            type="button"
+                            onClick={() => onTraceNet(row.traceNet, row.tracePin)}
+                            className="inline-flex items-center gap-1 text-[11px] font-mono text-sky-700 dark:text-cyan-400 hover:text-sky-800 dark:hover:text-cyan-300 cursor-pointer"
+                          >
+                            <Zap className="w-3 h-3 shrink-0" />
+                            <span>
+                              {isPureAr ? `تتبّع ${row.traceNet}` : `Trace ${row.traceNet}`}
+                            </span>
+                          </button>
+                        )}
+                      </div>
                     </td>
                     <td className="py-3 px-3 text-slate-600 dark:text-slate-400 print-muted leading-relaxed">
                       {showEn && <div dir="ltr">{row.causeEn}</div>}
@@ -1965,6 +2486,174 @@ export const ProjectManualView: React.FC<ProjectManualViewProps> = ({
                     </td>
                   </tr>
                 ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        {/* Table 7.2 — Pin-by-Pin Expected Multimeter Voltage & Logic Reference + 2D/3D Continuity Links */}
+        <div className="pt-4 flex flex-col gap-3 print-avoid-break">
+          <div className="flex flex-col gap-1">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-200 print-ink">
+                {isPureAr
+                  ? 'جدول 7.2 — جدول الجهود والمنطق المتوقّعة للفحص بالأفوميتر (مع التتبّع المباشر للشبكة)'
+                  : 'Table 7.2 — Pin-by-Pin Expected Voltage & Logic Reference (Bench Multimeter)'}
+              </h3>
+              <span dir="ltr" className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                COM Probe → GND (J1:2 / H1–H4) · V_CC = 5.00 V
+              </span>
+            </div>
+            {showEn && (
+              <p dir="ltr" className="text-xs text-slate-600 dark:text-slate-400 print-muted leading-relaxed">
+                Expected DC voltages and logic states at key IC pins across four bench states: <span className="font-mono">Idle (000)</span>, <span className="font-mono">Counting (AUTO/UP)</span>, <span className="font-mono">Limit 100 / Wrap</span>, and <span className="font-mono">Reset Held (BTN_RST)</span>. Click <span className="font-mono text-sky-700 dark:text-cyan-400">Trace Net</span> on any node to jump into 2D/3D Net Continuity Mode and illuminate its copper route across both PCB layers.
+              </p>
+            )}
+            {showAr && (
+              <p dir="rtl" className="text-xs text-slate-600 dark:text-slate-400 print-muted font-arabic leading-relaxed">
+                قيم الجهد المستمر والمنطق المتوقعة على أهم أطراف الشرائح في 4 حالات تشغيل عملية: <span dir="ltr" className="tech-ltr">Idle (000)</span>، والعد التصاعدي، والوصول إلى <span dir="ltr" className="tech-ltr">100</span>، والضغط على <span dir="ltr" className="tech-ltr">BTN_RST</span>. اضغط <span dir="ltr" className="tech-ltr text-sky-700 dark:text-cyan-400">Trace Net</span> لإضاءة المسار النحاسي للشبكة مباشرة على اللوحة ثنائية وثلاثية الأبعاد.
+              </p>
+            )}
+          </div>
+
+          {/* Quick-Access Key Signal Continuity Bar */}
+          {onTraceNet && (
+            <div className="no-print flex flex-wrap items-center gap-1.5 py-2 border-y border-slate-200/80 dark:border-slate-800/80">
+              <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400 me-1">
+                {isPureAr ? 'تتبّع سريع:' : 'Quick Continuity Trace:'}
+              </span>
+              {QUICK_TRACE_SIGNALS.map((sig) => (
+                <button
+                  key={sig.netName}
+                  type="button"
+                  onClick={() => onTraceNet(sig.netName, sig.sourcePin)}
+                  title={`${sig.netName} (${sig.sourcePin})`}
+                  className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-mono rounded-[2px] border border-sky-200 dark:border-cyan-500/35 bg-sky-50/70 dark:bg-cyan-500/10 text-sky-800 dark:text-cyan-300 hover:bg-sky-100 dark:hover:bg-cyan-500/20 hover:border-sky-400 dark:hover:border-cyan-400 transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <Zap className="w-3 h-3 shrink-0" />
+                  <span dir="ltr">{sig.netName}</span>
+                  <span className="text-[10px] text-sky-700/75 dark:text-cyan-300/70 hidden sm:inline">
+                    · {isPureAr ? sig.noteAr : sig.noteEn}
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
+
+          {/* Subsystem Filter Bar */}
+          <div className="no-print flex flex-nowrap sm:flex-wrap items-center gap-1.5 overflow-x-auto no-scrollbar max-w-full pb-0.5 sm:pb-0">
+            {(
+              [
+                ['all', 'All Nodes (17)', 'كل النقاط (17)'],
+                ['power', 'Power & POR', 'الطاقة والتصفير'],
+                ['clock', 'Clock & Dir', 'الساعة والاتجاه'],
+                ['interlock', 'Cascade & 0–100', 'التسلسل والقفل'],
+                ['display', 'Display Drive', 'قيادة الشاشات'],
+              ] as Array<[BenchProbeGroup, string, string]>
+            ).map(([id, enLabel, arLabel]) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setBenchProbeGroup(id)}
+                className={`px-2.5 py-1 text-xs font-medium rounded-[2px] border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  benchProbeGroup === id
+                    ? 'bg-amber-600 dark:bg-amber-500 text-white dark:text-slate-950 border-amber-600 dark:border-amber-500 font-semibold'
+                    : 'bg-white dark:bg-[#0C1018] text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-800 hover:text-slate-900 dark:hover:text-slate-100'
+                }`}
+              >
+                {isPureAr ? arLabel : enLabel}
+              </button>
+            ))}
+          </div>
+
+          <div className="overflow-x-auto print:overflow-visible border-y border-slate-200 dark:border-slate-800/90 bg-white dark:bg-transparent">
+            <table className="w-full text-left border-collapse text-xs" dir="ltr">
+              <thead className="sticky print:static top-0 bg-slate-50/95 dark:bg-[#0D1119]/95 backdrop-blur-xs border-b border-slate-200 dark:border-slate-800">
+                <tr className="text-[11px] font-mono text-slate-600 dark:text-slate-400">
+                  <th className="py-2.5 pe-3 font-medium whitespace-nowrap">
+                    {isPureAr ? 'الشبكة / الطرف' : 'Signal / Probe Pin'}
+                  </th>
+                  <th className="py-2.5 px-2 font-medium whitespace-nowrap">Idle (000)</th>
+                  <th className="py-2.5 px-2 font-medium whitespace-nowrap">Counting (UP)</th>
+                  <th className="py-2.5 px-2 font-medium whitespace-nowrap">100 / Wrap</th>
+                  <th className="py-2.5 px-2 font-medium whitespace-nowrap">Reset (BTN_RST)</th>
+                  {liveState && !isDocked && (
+                    <th className="py-2.5 px-2 font-medium whitespace-nowrap no-print">Live Sim</th>
+                  )}
+                  {onTraceNet && (
+                    <th className="py-2.5 ps-2 font-medium text-right whitespace-nowrap no-print">2D / 3D</th>
+                  )}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200/80 dark:divide-slate-800/60">
+                {BENCH_VOLTAGE_ROWS.map((row) => {
+                  const matchesFilter = benchProbeGroup === 'all' || row.group === benchProbeGroup;
+                  const liveEval = evaluateLiveBenchNode(row.netName, liveState);
+                  const liveToneClass =
+                    liveEval?.tone === 'pulse'
+                      ? 'text-rose-700 dark:text-rose-400 font-semibold'
+                      : liveEval?.tone === 'high'
+                        ? 'text-emerald-700 dark:text-emerald-400 font-semibold'
+                        : liveEval?.tone === 'analog'
+                          ? 'text-amber-700 dark:text-amber-400 font-medium'
+                          : 'text-slate-500 dark:text-slate-400';
+
+                  return (
+                    <tr
+                      key={row.netName}
+                      className={`hover:bg-slate-50 dark:hover:bg-slate-800/35 align-top transition-colors ${
+                        matchesFilter ? '' : 'hidden print:table-row'
+                      }`}
+                    >
+                      <td className="py-2.5 pe-3">
+                        <div className="font-mono font-semibold text-slate-900 dark:text-slate-100 print-ink whitespace-nowrap">
+                          {row.netName}
+                        </div>
+                        <div className="font-mono text-[10.5px] text-amber-700 dark:text-amber-400/90 print-muted whitespace-nowrap">
+                          {row.pinLabel}
+                        </div>
+                        <div
+                          dir={isPureAr ? 'rtl' : 'ltr'}
+                          className={`text-[11px] text-slate-600 dark:text-slate-400 print-muted mt-0.5 leading-snug ${
+                            isPureAr ? 'font-arabic text-right' : ''
+                          }`}
+                        >
+                          {isPureAr ? row.roleAr : row.roleEn}
+                        </div>
+                      </td>
+                      <td className="py-2.5 px-2 font-mono tabular-nums text-slate-800 dark:text-slate-200 print-ink whitespace-nowrap">
+                        {row.idle000}
+                      </td>
+                      <td className="py-2.5 px-2 font-mono tabular-nums text-slate-800 dark:text-slate-200 print-ink whitespace-nowrap">
+                        {row.countingUp}
+                      </td>
+                      <td className="py-2.5 px-2 font-mono tabular-nums text-slate-800 dark:text-slate-200 print-ink whitespace-nowrap">
+                        {row.at100Wrap}
+                      </td>
+                      <td className="py-2.5 px-2 font-mono tabular-nums text-slate-800 dark:text-slate-200 print-ink whitespace-nowrap">
+                        {row.resetHeld}
+                      </td>
+                      {liveState && !isDocked && (
+                        <td className={`py-2.5 px-2 font-mono tabular-nums whitespace-nowrap no-print ${liveToneClass}`}>
+                          {liveEval?.label ?? '—'}
+                        </td>
+                      )}
+                      {onTraceNet && (
+                        <td className="py-2.5 ps-2 text-right whitespace-nowrap no-print">
+                          <button
+                            type="button"
+                            onClick={() => onTraceNet(row.netName, row.sourcePin)}
+                            title={`Open 2D/3D Continuity Mode on ${row.netName} (${row.sourcePin})`}
+                            className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-mono font-medium rounded-[2px] border border-sky-200 dark:border-cyan-500/35 bg-sky-50/80 dark:bg-cyan-500/10 text-sky-800 dark:text-cyan-300 hover:bg-sky-100 dark:hover:bg-cyan-500/20 hover:border-sky-400 dark:hover:border-cyan-400 transition-colors cursor-pointer"
+                          >
+                            <Zap className="w-3 h-3 shrink-0" />
+                            <span>{isPureAr ? 'تتبّع' : 'Trace Net'}</span>
+                          </button>
+                        </td>
+                      )}
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

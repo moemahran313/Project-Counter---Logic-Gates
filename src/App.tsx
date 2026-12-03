@@ -5,6 +5,7 @@ import {
   Cpu,
   Download,
   FolderArchive,
+  Grid3X3,
   Moon,
   Sun,
   TableProperties,
@@ -47,8 +48,11 @@ const NetlistView = lazy(() =>
 const KicadExportView = lazy(() =>
   import('./components/KicadExportView').then((m) => ({ default: m.KicadExportView }))
 );
+const ProtoBoardView = lazy(() =>
+  import('./components/ProtoBoardView').then((m) => ({ default: m.ProtoBoardView }))
+);
 
-type WorkspaceTab = 'simulator' | 'manual' | 'probe' | 'docs' | 'kicad';
+type WorkspaceTab = 'simulator' | 'prototype' | 'manual' | 'probe' | 'docs' | 'kicad';
 
 export default function App() {
   const [showIntro, setShowIntro] = useState<boolean>(() => {
@@ -71,6 +75,11 @@ export default function App() {
   const [rackDockMode, setRackDockMode] = useState<'bottom' | 'right'>('bottom');
   const [deckScopeOpen, setDeckScopeOpen] = useState<boolean>(false);
   const [pcbSpotlight, setPcbSpotlight] = useState<{ refs: string[]; label: string } | null>(null);
+  const [pcbTraceRequest, setPcbTraceRequest] = useState<{
+    netName: string;
+    sourcePin?: string;
+    seq: number;
+  } | null>(null);
   const [locale, setLocale] = useState<UiLocale>(() => readStoredLocale());
   const [theme, setTheme] = useState<ThemeMode>(() => readInitialTheme());
 
@@ -213,7 +222,10 @@ export default function App() {
 
   // Decoupled 55ms oscilloscope sampler: only runs when scope tray or Logic Probe tab is actively open.
   // Isolated from CircuitState so PcbCanvas & PcbBoardInspector3D never re-render 18x/sec unnecessarily.
-  const scopeActive = state.powerOn && (activeTab === 'probe' || (activeTab === 'simulator' && deckScopeOpen));
+  const scopeActive =
+    state.powerOn &&
+    (activeTab === 'probe' ||
+      ((activeTab === 'simulator' || activeTab === 'prototype') && deckScopeOpen));
   useEffect(() => {
     if (!scopeActive) return;
     const scopeId = window.setInterval(() => {
@@ -446,6 +458,21 @@ export default function App() {
     });
   }, []);
 
+  const handleTraceNet = useCallback((netName: string, sourcePin?: string) => {
+    setPcbSpotlight(null);
+    setPcbTraceRequest((prev) => ({
+      netName,
+      sourcePin,
+      seq: (prev?.seq ?? 0) + 1,
+    }));
+    setActiveTab((prev) => {
+      if (prev === 'manual' && window.innerWidth >= 1024) {
+        setManualDocked(true);
+      }
+      return 'simulator';
+    });
+  }, []);
+
   const handleToggleManualDock = useCallback(() => {
     if (window.innerWidth < 1024) {
       setManualDocked(false);
@@ -553,6 +580,7 @@ export default function App() {
     Icon: typeof Cpu;
   }> = [
     { id: 'simulator', labelEn: 'PCB Simulator', labelAr: 'محاكي اللوحة', shortEn: 'Sim', shortAr: 'المحاكاة', Icon: Cpu },
+    { id: 'prototype', labelEn: 'Prototype', labelAr: 'النموذج الأولي', shortEn: 'Proto', shortAr: 'تجريبي', Icon: Grid3X3 },
     { id: 'manual', labelEn: 'Project Manual', labelAr: 'دليل المشروع', shortEn: 'Manual', shortAr: 'الدليل', Icon: BookOpen },
     { id: 'probe', labelEn: 'Logic Probe', labelAr: 'فاحص المنطق', shortEn: 'Probe', shortAr: 'الفاحص', Icon: Activity },
     { id: 'docs', labelEn: 'BOM & Netlist', labelAr: 'المكونات والشبكة', shortEn: 'BOM', shortAr: 'المكونات', Icon: TableProperties },
@@ -726,6 +754,7 @@ export default function App() {
                   spotlightRefs={pcbSpotlight?.refs}
                   spotlightLabel={pcbSpotlight?.label ?? null}
                   onClearSpotlight={handleClearSpotlight}
+                  externalTraceRequest={pcbTraceRequest}
                   rackDockMode={effectiveRackDock}
                   rackVisible={rackVisible}
                   onToggleRackDock={manualDocked ? undefined : handleToggleRackDock}
@@ -821,6 +850,7 @@ export default function App() {
                     onChangeLocale={handleSetLocale}
                     onLaunchScenario={handleLaunchManualScenario}
                     onSpotlightRefs={handleSpotlightRefs}
+                    onTraceNet={handleTraceNet}
                     onToggleDock={handleToggleManualDock}
                     onCloseDock={() => setManualDocked(false)}
                   />
@@ -838,6 +868,53 @@ export default function App() {
               </div>
             }
           >
+            {activeTab === 'prototype' && (
+              <div className="flex flex-col gap-2.5">
+                <ProtoBoardView
+                  state={state}
+                  signals={signals}
+                  locale={locale}
+                  theme={theme}
+                  onTogglePower={handleTogglePower}
+                  onToggleMode={handleToggleMode}
+                  onToggleDir={handleToggleDir}
+                  onManualStepPress={handleManualStepPress}
+                  onManualStepRelease={handleManualStepRelease}
+                  onResetPress={handleResetPress}
+                  onResetRelease={handleResetRelease}
+                  onChangeFreq={handleChangeFreq}
+                />
+                <div className="w-full max-w-[1920px] mx-auto px-2 sm:px-3 pb-2">
+                  <ControlDeck
+                    state={state}
+                    signals={signals}
+                    scopeHistory={scopeHistory}
+                    scopeOpen={deckScopeOpen}
+                    onToggleScope={handleToggleDeckScope}
+                    showTraces={showTraces}
+                    showLabels={showLabels}
+                    compact={false}
+                    layoutMode="bottom"
+                    locale={locale}
+                    theme={theme}
+                    onToggleTraces={handleToggleTraces}
+                    onToggleLabels={handleToggleLabels}
+                    onTogglePower={handleTogglePower}
+                    onToggleMode={handleToggleMode}
+                    onToggleDir={handleToggleDir}
+                    onChangeFreq={handleChangeFreq}
+                    onManualStepPress={handleManualStepPress}
+                    onManualStepRelease={handleManualStepRelease}
+                    onManualStepClick={handleManualStepClick}
+                    onResetPress={handleResetPress}
+                    onResetRelease={handleResetRelease}
+                    onResetClick={handleResetClick}
+                    onJumpToValue={handleJumpToValue}
+                    onChangeDisplayColor={handleChangeDisplayColor}
+                  />
+                </div>
+              </div>
+            )}
             {activeTab === 'manual' && (
               <ProjectManualView
                 mode="full"
@@ -846,6 +923,7 @@ export default function App() {
                 onChangeLocale={handleSetLocale}
                 onLaunchScenario={handleLaunchManualScenario}
                 onSpotlightRefs={handleSpotlightRefs}
+                onTraceNet={handleTraceNet}
                 onToggleDock={handleToggleManualDock}
               />
             )}
@@ -905,7 +983,7 @@ export default function App() {
         aria-label={isAr ? 'التنقل السريع للهاتف' : 'Mobile bottom navigation'}
         className="md:hidden no-print fixed bottom-0 inset-x-0 z-40 bg-white/95 dark:bg-[#0E131D]/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800/90 pb-[env(safe-area-inset-bottom)] shadow-[0_-2px_12px_rgba(15,23,42,0.06)] dark:shadow-[0_-4px_16px_rgba(0,0,0,0.45)]"
       >
-        <div className="grid grid-cols-5 h-[52px]">
+        <div className="grid grid-cols-6 h-[52px]">
           {navItems.map((item) => {
             const active = activeTab === item.id;
             const Icon = item.Icon;
