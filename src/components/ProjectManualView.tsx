@@ -121,6 +121,365 @@ const CHAPTERS: ChapterMeta[] = [
     shortEn: 'Bill of Materials',
     shortAr: 'قائمة المكونات',
   },
+  {
+    num: '09',
+    id: 'manual-ch-09',
+    titleEn: 'Project Contributors & Engineering Team',
+    titleAr: 'فريق العمل والمشاركون في المشروع',
+    shortEn: 'Contributors',
+    shortAr: 'فريق العمل',
+  },
+];
+
+interface SignalJourneyStep {
+  step: string;
+  titleEn: string;
+  titleAr: string;
+  plainEn: string;
+  plainAr: string;
+  parts: string;
+  refs: string[];
+  traceNet?: string;
+  tracePin?: string;
+}
+
+const SIGNAL_JOURNEY_STEPS: SignalJourneyStep[] = [
+  {
+    step: '01',
+    titleEn: 'Safe 5 V Power Entry',
+    titleAr: 'دخول طاقة 5 فولت بأمان',
+    plainEn:
+      '5.00 V enters at J1, passes through self-resetting fuse F1 and power switch SW1, while Schottky diode D3 protects against backwards plugs and C1 + 12× 100 nF caps keep voltage rock-steady.',
+    plainAr:
+      'يدخل جهد 5.00 V من J1 عبر الفيوز F1 ومفتاح SW1، ويحمي D3 الدائرة من عكس القطبية بينما يثبّت C1 و12 مكثف 100 nF الجهد أمام نبضات الشرائح.',
+    parts: 'J1 → F1 → SW1 → D3 → C1, C9–C20',
+    refs: ['J1', 'F1', 'SW1', 'D3', 'C1', 'LED1'],
+    traceNet: 'VCC',
+    tracePin: 'SW1:2',
+  },
+  {
+    step: '02',
+    titleEn: 'Automatic Clean Start at 000',
+    titleAr: 'بدء التشغيل دائماً عند 000',
+    plainEn:
+      'At power-on, empty capacitor C6 triggers Schmitt inverter U2B and OR gate U9A to pulse MR_ALL HIGH for 1.21 ms—wiping random startup garbage so every display starts cleanly on 000.',
+    plainAr:
+      'عند لحظة التشغيل يكون C6 فارغاً فيُطلق U2B وبوابة U9A نبضة MR_ALL لمدة 1.21 ms لمسح أي أرقام عشوائية وبدء العرض عند 000 دائماً.',
+    parts: 'R5, R33, C6 → U2B → U9A → MR_ALL',
+    refs: ['R5', 'R33', 'C6', 'U2', 'U9', 'BTN_RST'],
+    traceNet: 'MR_ALL',
+    tracePin: 'U9:3',
+  },
+  {
+    step: '03',
+    titleEn: 'Choosing Automatic or Manual Beat',
+    titleAr: 'اختيار العدّ التلقائي أو الخطوة اليدوية',
+    plainEn:
+      'SW2 selects between NE555P timer pulses (0.46–9.7 Hz via knob RV1) or one clean debounce-free pulse from BTN_CLK + R4/R32/C5 + Schmitt gate U2A inside multiplexer U3.',
+    plainAr:
+      'يختار مفتاح SW2 داخل الموزّع U3 بين نبضات المؤقت NE555P (المتغير عبر RV1) أو ضغطة واحدة نظيفة بدون ارتداد من الزر BTN_CLK ومرشّح U2A.',
+    parts: 'U1 / BTN_CLK → U2A → U3 (CLK_MAIN)',
+    refs: ['U1', 'RV1', 'BTN_CLK', 'R4', 'R32', 'C5', 'U2', 'U3', 'SW2'],
+    traceNet: 'CLK_MAIN',
+    tracePin: 'U3:4',
+  },
+  {
+    step: '04',
+    titleEn: 'Steering Pulse to UP or DOWN Pin',
+    titleAr: 'توجيه النبضة لمدخل الصعود أو النزول',
+    plainEn:
+      'SW3 + gates U7A/B & U8A–C route the beat solely to Pin 5 (CPU_IN) when counting UP, or Pin 4 (CPD_IN) when counting DOWN—keeping the unused clock pin safely HIGH (+5 V).',
+    plainAr:
+      'يوّجه SW3 مع بوابات U7A/B وU8A–C النبضة إلى CPU_IN (للصعود) أو CPD_IN (للنزول)، مع إبقاء المدخل غير المستخدم مرتفعاً (+5 V) وفق مواصفات الشريحة.',
+    parts: 'SW3 → U7A/B → U8A–C → CPU_IN / CPD_IN',
+    refs: ['SW3', 'U7', 'U8', 'U4', 'LED4'],
+    traceNet: 'CPU_IN',
+    tracePin: 'U4:5',
+  },
+  {
+    step: '05',
+    titleEn: 'Carrying Across Units, Tens & Hundreds',
+    titleAr: 'نقل العشرات والمئات عبر الشرائح الثلاث',
+    plainEn:
+      'Units chip U4 counts 0–9. On 9→0 (UP) its /TCU pin clocks Tens chip U5; on 99→100 U5 clocks Hundreds chip U6. Going DOWN reverses via /TCD borrow pins.',
+    plainAr:
+      'يعدّ الآحاد U4 من 0 إلى 9، وعند الانتقال من 9 إلى 0 يرسل نبضة /TCU لتشغيل العشرات U5، وعند 99 يرسل U5 للمئات U6؛ وفي النزول يعمل خط /TCD بالعكس.',
+    parts: 'U4 (/TCU, /TCD) → U5 → U6',
+    refs: ['U4', 'U5', 'U6'],
+    traceNet: 'U4_TCU',
+    tracePin: 'U4:12',
+  },
+  {
+    step: '06',
+    titleEn: 'Stopping Safely at 000–100',
+    titleAr: 'الالتفاف الذكي داخل حدود 000–100',
+    plainEn:
+      'Counting past 100 touches 101 for 1 µs and fires OVER_100 → MR_ALL to reset cleanly to 000. Counting below 000 touches 999 for 1 µs and fires /PL_ALL to load hardwired 100.',
+    plainAr:
+      'بعد 100 يدخل العداد لحظة واحدة إلى 101 فتشتعل OVER_100 لتصفيره إلى 000؛ وتحت 000 يمر لحظياً بـ 999 فيعمل التحميل المتوازي /PL_ALL لإظهار 100.',
+    parts: 'U7C/D + U8D + D1/D2 + R30/31 + C7/C8 → U2C–E',
+    refs: ['U7', 'U8', 'U9', 'D1', 'D2', 'R30', 'R31', 'C7', 'C8'],
+    traceNet: 'OVER_100',
+    tracePin: 'U7:11',
+  },
+  {
+    step: '07',
+    titleEn: 'Translating Binary to Red Digits',
+    titleAr: 'تحويل الثنائي إلى أرقام على الشاشات',
+    plainEn:
+      'Each 4-bit BCD output drives a 74HC4511N decoder (U10–U12), which lights the matching a–g segments through 21 dedicated 330 Ω resistors onto common-cathode 5161AS/5611AS displays.',
+    plainAr:
+      'يستقبل كل مفكك 74HC4511N أربع بتّات BCD ليخرج جهد +5 V عبر 21 مقاومة 330 Ω إلى مقاطع a–g في شاشات الكاثود المشترك 5161AS/5611AS بدون أي وميض.',
+    parts: 'U10–U12 → R9–R29 (330 Ω) → DS1–DS3',
+    refs: ['U10', 'U11', 'U12', 'DS1', 'DS2', 'DS3', 'R9', 'R16', 'R23'],
+    traceNet: 'DS3_DRV_A',
+    tracePin: 'U10:13',
+  },
+];
+
+interface DesignRationaleItem {
+  id: string;
+  chapter: 'ch01' | 'ch02' | 'ch03' | 'ch04' | 'ch05';
+  questionEn: string;
+  questionAr: string;
+  tags: string;
+  whyEn: string;
+  whyAr: string;
+  failEn: string;
+  failAr: string;
+  refs: string[];
+  traceNet?: string;
+  tracePin?: string;
+}
+
+const DESIGN_RATIONALES: DesignRationaleItem[] = [
+  {
+    id: 'single-layer-pcb',
+    chapter: 'ch01',
+    questionEn: 'Why use a 1-Layer Bottom Copper PCB (≥0.60 mm) + Top Wire Jumpers?',
+    questionAr: 'لماذا لوحة بنحاس سفلي فقط (≥0.60 مم) + وصلات سلك علوية بدل طبقتين؟',
+    tags: 'B.Cu Single-Layer · Top Jumpers',
+    whyEn:
+      'Home/local chemical etching cannot plate copper inside drill holes (no PTH vias). Keeping all copper tracks wide (≥0.60 mm) on the bottom side lets you solder every part cleanly on one face while jumping crossovers on top with insulated wires.',
+    whyAr:
+      'التصنيع المحلي لا ينفّذ ثقوباً مطلية بالنحاس؛ لذا يُرسم كل النحاس بعرض آمن (≥0.60 مم) على الطبقة السفلية فقط مع تمرير التقاطعات فوق اللوحة بأسلاك معزولة.',
+    failEn:
+      'Without wide single-sided tracks or explicit top jumpers, hobby etched boards suffer hairline opens, lifted pads, or missed top-layer connections where sockets hide pins.',
+    failAr:
+      'بدون مسارات سفلية عريضة أو وصلات سلك علوية صريحة تتعرض اللوحات المحلية لانقطاع المسارات أو تلف الوسادات عند اللحام.',
+    refs: ['J1', 'U4', 'U5', 'U6', 'DS1', 'DS2', 'DS3'],
+  },
+  {
+    id: 'shunt-crowbar-vs-series',
+    chapter: 'ch02',
+    questionEn: 'Why pair PPTC Fuse F1 with Shunt Diode D3 instead of a simple series diode?',
+    questionAr: 'لماذا نستخدم الفيوز F1 مع دايود توازي D3 بدل وضع دايود حماية على التوالي؟',
+    tags: 'F1 (500 mA PPTC) + D3 (1N5819)',
+    whyEn:
+      'A series diode steals 0.35–0.70 V from your 5 V supply all the time, dimming displays and shrinking logic margin. Putting Schottky D3 across the rails downstream of F1 gives 0.00 V loss in normal use.',
+    whyAr:
+      'الدايود المتوالي يسرق 0.35–0.70 V باستمرار فيُضعف إضاءة الشاشات وهامش الأمان. وضع الدايود D3 على التوازي بعد F1 يحقق 0 V فقد في التشغيل الطبيعي.',
+    failEn:
+      'If you wire power backwards without F1 + D3, all twelve 74HC chips instantly receive −5 V and burn out; with D3 alone and no F1, the wire or power adapter overheats instead of tripping safely.',
+    failAr:
+      'عكس القطبية بدون F1+D3 يحرق الشرائح الـ 12 فوراً؛ ووجود D3 بدون فيوز F1 يُحدث قفلة مباشرة تسخّن المصدر والأسلاك.',
+    refs: ['J1', 'F1', 'SW1', 'D3'],
+    traceNet: 'VCC',
+    tracePin: 'SW1:2',
+  },
+  {
+    id: 'bulk-plus-local-caps',
+    chapter: 'ch02',
+    questionEn: 'Why have BOTH one big 100 µF capacitor (C1) AND twelve tiny 100 nF ceramics (C9–C20)?',
+    questionAr: 'لماذا نضع مكثفاً كبيراً C1 (100 µF) ومعه 12 مكثف سيراميك صغيراً (100 nF)؟',
+    tags: 'C1 (100 µF) + C2, C9–C20 (100 nF)',
+    whyEn:
+      'Large electrolytic C1 acts like a water tank for slow LED current changes, while tiny 100 nF ceramic caps sit within 6 mm of every IC to supply nanosecond switching bursts without copper trace inductance getting in the way.',
+    whyAr:
+      'المكثف الكبير C1 يعوّض تغيرات التيار البطيئة، بينما تقف مكثفات السيراميك الـ 12 بجوار كل شريحة مباشرة لتغذية نبضات التبديل السريعة (<10 ns) دون تأثر بمحاثة النحاس.',
+    failEn:
+      'Removing local 100 nF caps causes sharp voltage dips when multiple segments switch, making counters jump random counts or reset unexpectedly.',
+    failAr:
+      'غياب مكثفات العزل الموضعية يسبّب هبوطاً لحظياً حاداً في الجهد عند تبديل الشرائح، مما يولّد قفزات عدّ عشوائية أو تصفير مفاجئ.',
+    refs: ['C1', 'C2', 'U4', 'U5', 'U6'],
+  },
+  {
+    id: 'por-plus-u9a',
+    chapter: 'ch02',
+    questionEn: 'Why do we need Power-On Reset (R5 + R33 + C6) AND OR Gate U9A?',
+    questionAr: 'لماذا نحتاج دائرة تصفير التشغيل (R5/R33/C6) ومعها بوابة OR (U9A)؟',
+    tags: 'R5 + R33 + C6 + U2B + U9A',
+    whyEn:
+      'Flip-flops wake up in unpredictable states when switched on. Discharged C6 holds U2B high for 1.21 ms to clear U4–U6 to 000, and U9A OR-combines startup reset, manual BTN_RST, and rollover OVER_100 without shorting their outputs together.',
+    whyAr:
+      'الشرائح الرقمية تستيقظ على أرقام عشوائية؛ لذا يضمن C6 تصفيرها إلى 000 لأول 1.21 ms، وتجمع بوابة U9A بين تصفير التشغيل وزر BTN_RST وخط 101 بأمان دون تصادم المخارج.',
+    failEn:
+      'Without POR the board powers up showing garbage like 648; tying reset sources directly together without U9A would short HIGH and LOW gate outputs.',
+    failAr:
+      'بدون POR يبدأ العداد بأرقام عشوائية، ووصل مصادر التصفير معاً مباشرة دون U9A يسبّب قفلة بين مخارج البوابات.',
+    refs: ['R5', 'R33', 'C6', 'BTN_RST', 'U2', 'U9'],
+    traceNet: 'MR_ALL',
+    tracePin: 'U9:3',
+  },
+  {
+    id: 'schmitt-vs-74hc04',
+    chapter: 'ch03',
+    questionEn: 'Why R4 + R32 + C5 + Schmitt Trigger 74HC14N (U2) instead of a regular 74HC04?',
+    questionAr: 'لماذا مرشّح R4/R32/C5 مع بوابة شميت 74HC14N بدل عاكس 74HC04 العادي؟',
+    tags: 'BTN_CLK · R4 · R32 · C5 · U2A',
+    whyEn:
+      'Pushbuttons mechanically chatter for 5–15 ms on every press. R4/C5 smooths the bounce into a ramp (with R32 limiting capacitor spark current), and 74HC14N uses a 1.55 V hysteresis snap window to convert that slow ramp into one clean step.',
+    whyAr:
+      'الأزرار الميكانيكية ترتد كهربائياً لمدة 5–15 ms؛ يرشّح R4/C5 هذا الارتداد وتحمي R32 الملامسات، ثم تحوّل 74HC14N بفضل فجوة الهسترة (1.55 V) المنحنى البطيء إلى نبضة واحدة حادة.',
+    failEn:
+      'Putting a normal 74HC04 in U2 makes it chatter violently as the slow capacitor voltage crosses 2.5 V, jumping +3 or +8 per press.',
+    failAr:
+      'استخدام 74HC04 عادية مكان U2 يسبّب تذبذباً سريعاً عند الجهد الوسطي فترتفع القراءة +3 أو +8 بضغطة واحدة.',
+    refs: ['BTN_CLK', 'R4', 'R32', 'C5', 'U2'],
+    traceNet: 'BTN_CLK_FILT',
+    tracePin: 'U2:1',
+  },
+  {
+    id: 'switch-pulldowns-c4',
+    chapter: 'ch03',
+    questionEn: 'Why include pull-down resistors R34, R35 and NE555 Pin 5 capacitor C4?',
+    questionAr: 'لماذا وُضعت مقاومات السحب R34 وR35 ومكثف C4 على طرف 5 في NE555P؟',
+    tags: 'R34 (SW2) · R35 (SW3) · C4 (10 nF)',
+    whyEn:
+      'Slide switches open momentarily mid-throw (break-before-make). R34 and R35 tie SW2/SW3 inputs firmly to 0 V during that split-second gap. C4 anchors the NE555P internal 2/3 VCC comparator threshold against rail noise.',
+    whyAr:
+      'مفاتيح التمرير تنفصل لحظياً أثناء التحريك، لذا تثبّت R34 وR35 الجهد عند 0 V كي لا يطفو المدخل. كما يثبّت C4 جهد المقارن الداخلي لـ NE555P ضد ضوضاء التغذية.',
+    failEn:
+      'Without R34/R35, sliding AUTO/MAN or UP/DOWN triggers stray counts mid-slide; without C4, segment load changes shift NE555P pulse timing erratically.',
+    failAr:
+      'بدون R34/R35 يلتقط العداد نبضات زائفة أثناء تحريك المفتاح، وبدون C4 يتذبذب تردد المؤقت مع تغير استهلاك الشاشات.',
+    refs: ['SW2', 'R34', 'SW3', 'R35', 'U1', 'C4'],
+  },
+  {
+    id: 'idle-high-clock-gating',
+    chapter: 'ch03',
+    questionEn: 'Why keep BOTH CPU_IN and CPD_IN idle-HIGH (+5 V) via U7A/B + U8A–C?',
+    questionAr: 'لماذا نُبقي خطّي CPU_IN وCPD_IN عند +5 V (HIGH) وقت الخمول عبر U7/U8؟',
+    tags: 'U7A · U7B · U8A · U8B · U8C',
+    whyEn:
+      'The 74HC192N datasheet strictly requires whichever clock pin is unused (CPU or CPD) to stay HIGH (+5 V). Using NAND gating (U7 AND followed by U8 NOT) keeps both lines at +5 V at rest and pulses only the selected line.',
+    whyAr:
+      'تشترط ورقة مواصفات 74HC192N بقاء مدخل الساعة غير النشط مرتفعاً (+5 V). تنفيذ بوابات NAND عبر U7+U8 يُبقي الخطين عند +5 V أثناء السكون ويمرر النبضة للخط المختار فقط.',
+    failEn:
+      'Leaving an inactive clock pin LOW corrupts internal flip-flop steering and inserts a phantom +1 or −1 jump every time you flip SW3 between UP and DOWN.',
+    failAr:
+      'ترك خط الساعة الخامل منخفضاً (0 V) يُسبب قفزة عدّ خاطئة في كل مرة تبدّل فيها مفتاح الاتجاه SW3.',
+    refs: ['U7', 'U8', 'U4', 'SW3'],
+    traceNet: 'CPU_IN',
+    tracePin: 'U4:5',
+  },
+  {
+    id: 'detect-101-and-999',
+    chapter: 'ch04',
+    questionEn: 'Why detect transient 101 and 999 instead of stopping right on 100 and 000?',
+    questionAr: 'لماذا نكتشف الحالة اللحظية 101 و999 بدلاً من التصفير مباشرة عند 100؟',
+    tags: 'OVER_100 (101) · UNDER_000 (999)',
+    whyEn:
+      'If reset triggered on 100, the digits would wipe back to 000 in ~18 nanoseconds—so fast you could never read 100 on the display! Letting 100 sit for one full clock beat and resetting on the very next step (101) makes 000–100 inclusive.',
+    whyAr:
+      'لو عمل التصفير عند 100 لامّحت 100 خلال 18 نانو ثانية قبل أن تراها العين! الانتظار حتى النبضة التالية (101) يسمح ببقاء 100 مضيئة لدورة كاملة، وبالمثل عند النزول تحت 000 ننتظر حالة الاستلاف 999 لنحمّل 100.',
+    failEn:
+      'Resetting on 100 gives a 000–099 counter that skips 100 completely; loading on 000 prevents the counter from ever resting at zero.',
+    failAr:
+      'التصفير عند 100 يحول العداد إلى 000–099 فقط ويُخفي الـ 100 تماماً.',
+    refs: ['U4', 'U5', 'U6', 'U7'],
+    traceNet: 'OVER_100',
+    tracePin: 'U7:11',
+  },
+  {
+    id: 'pulse-stretcher-and-u8d',
+    chapter: 'ch04',
+    questionEn: 'Why add D1/D2 + R30/R31 + C7/C8 pulse stretchers AND lockout inverter U8D?',
+    questionAr: 'لماذا أضفنا مطيلات النبضة (D1/D2 + R30/31 + C7/8) وبوابة القفل U8D؟',
+    tags: 'D1/D2 · R30/R31 · C7/C8 (1.0 µs) · U8D',
+    whyEn:
+      'Two hidden hazards happen at rollover: (1) fast U4 clears in 18 ns and kills OVER_100 before slower U5/U6 finish resetting—diode+RC holds the command steady for 1.0 µs; (2) 999 (1001₂) has H_Q0=1 and U_Q0=1 just like 101, so U8D (/H_Q3) locks out OVER_100.',
+    whyAr:
+      'يحلّان مشكلتين حرجتين: (1) تصفير U4 السريع خلال 18 ns يقطع الإشارة قبل استقرار U6، فيمدّد D1/C7 النبضة إلى 1.0 µs؛ (2) الرقم 999 يطابق شرطي H_Q0 وU_Q0 معاً، لذا تمنع U8D (/H_Q3) تفعيل MR_ALL بالخطأ.',
+    failEn:
+      'Without D1/C7, UP rollover leaves stuck partial digits (like 100→100 lock or 010); without U8D, counting DOWN past 000 resets to 000 instead of wrapping to 100.',
+    failAr:
+      'بدون مطيل النبضة تبقى خانات غير مصفّرة؛ وبدون U8D يصفّر العداد إلى 000 عند النزول تحت الصفر بدل إظهار 100.',
+    refs: ['D1', 'D2', 'R30', 'R31', 'C7', 'C8', 'U8', 'U2'],
+    traceNet: '/H_Q3',
+    tracePin: 'U8:8',
+  },
+  {
+    id: 'unused-cmos-tieoff',
+    chapter: 'ch04',
+    questionEn: 'Why tie every unused gate input on U2, U3, U8, U9 directly to GND?',
+    questionAr: 'لماذا نربط كل مداخل البوابات غير المستخدمة في U2, U3, U8, U9 بالأرضي GND؟',
+    tags: 'U2.13 · U3 (5,6,10,11,13,14) · U8 (11,13) · U9',
+    whyEn:
+      '74HC CMOS inputs have >10¹² Ω impedance—like tiny antennas. Leaving an unused gate pin floating lets static charges bias it to ~2.5 V where both upper and lower MOSFETs turn ON simultaneously.',
+    whyAr:
+      'مداخل CMOS ذات ممانعة فائقة تتأثر بأقل شحنة كهربائية، وتركها عائمة يجعلها تستقر قرب 2.5 V فتفتح الترانزستورات العلوية والسفلية معاً وتولّد حرارة وضوضاء.',
+    failEn:
+      'Floating CMOS inputs cause chip overheating, wasted battery current, and high-frequency MHz oscillation that triggers false counts.',
+    failAr:
+      'ترك المداخل عائمة يسبّب سخونة الشرائح واستنزافاً زائداً للتيار وتذبذبات تُفسد العدّ.',
+    refs: ['U2', 'U3', 'U8', 'U9'],
+  },
+  {
+    id: '21-resistors-static-drive',
+    chapter: 'ch05',
+    questionEn: 'Why use 21 separate 330 Ω resistors (R9–R29) + 3 decoders instead of 3 resistors or multiplexing?',
+    questionAr: 'لماذا 21 مقاومة 330 Ω مستقلة و3 مفككات بدل 3 مقاومات أو المسح الزمني؟',
+    tags: 'U10–U12 (74HC4511N) · R9–R29 (330 Ω)',
+    whyEn:
+      'One resistor per segment gives every LED the exact same ~8.8 mA regardless of whether digit "1" (2 segments) or "8" (7 segments) is displayed, and static drive eliminates camera flicker and makes every pin testable with a multimeter.',
+    whyAr:
+      'تخصيص مقاومة لكل مقطع يضمن سطوعاً متساوياً (~8.8 mA) سواء أضاء الرقم «1» أو «8»، كما تُلغي القيادة الثابتة أي وميض وتُسهّل تتبع الأعطال بالأفوميتر.',
+    failEn:
+      'Sharing a single 330 Ω resistor on a digit common pin makes "8" look dim and "1" glaringly bright; multiplexing adds scan transistor complexity and high-speed rail noise.',
+    failAr:
+      'استخدام مقاومة واحدة على الطرف المشترك يجعل الرقم «8» باهتاً مقارنة بـ«1»؛ والمسح الزمني يضيف تعقيد ترانزستورات ووميضاً.',
+    refs: ['U10', 'U11', 'U12', 'R9', 'R16', 'R23'],
+    traceNet: 'DS3_DRV_A',
+    tracePin: 'U10:13',
+  },
+  {
+    id: 'cc-5611as-vs-ca-5011bs',
+    chapter: 'ch05',
+    questionEn: 'Why strictly Common Cathode (5161AS / 5611AS) — and why Common Anode (5011BS) will NOT work here?',
+    questionAr: 'لماذا يجب استخدام شاشة كاثود مشترك (5161AS/5611AS) ولماذا لا تعمل 5011BS؟',
+    tags: '5161AS / 5611AS (CC) ≠ 5011BS (CA) · Pins 3 & 8 = GND',
+    whyEn:
+      '74HC4511N / CD4511 outputs actively push +5 V HIGH to turn a segment ON, and the PCB connects display common pins 3 & 8 directly to GND—which matches Common Cathode (5161AS / 5611AS). Also always match the bottom-right Decimal Point (DP) orientation so segments are not flipped 180°.',
+    whyAr:
+      'مخارج 74HC4511N / CD4511 تُخرج جهداً موجباً (+5 V) لإضاءة المقطع، والأطراف المشتركة 3 و8 على البوردة متصلة بالأرضي GND، وهذا يطابق شاشة الكاثود المشترك (5161AS / 5611AS) فقط. احرص أيضاً على مطابقة موقع النقطة العشرية DP أسفل اليمين حتى لا تُركّب مقلوبة 180°.',
+    failEn:
+      'Plugging in a Common-Anode display (like 5011BS) reverses every LED diode: Pins 3 & 8 on GND block current completely so the display stays dark (or glows dimly/scrambled if rotated 180°). Using 7447 Common-Anode drivers also requires rewiring Pins 3 & 8 to VCC and changing Pin 5 (/RBI).',
+    failAr:
+      'تركيب شاشة أنود مشترك مثل 5011BS يعكس أقطاب الدايودات على GND فلا تضيء المقاطع أو تظهر مقاطع عشوائية ضعيفة (خصوصاً إذا رُكّبت مقلوبة 180°). ولا يصلح مفكك 7447 بديلاً مباشراً دون تعديل توصيل الطرفين 3 و8 من GND إلى VCC وفصل الطرف 5.',
+    refs: ['DS1', 'DS2', 'DS3', 'U10', 'U11', 'U12'],
+  },
+];
+
+interface ContributorMember {
+  num: string;
+  nameAr: string;
+  sectionAr: string;
+  idCode: string;
+  noteAr?: string;
+}
+
+const PROJECT_CONTRIBUTORS: ContributorMember[] = [
+  { num: '01', nameAr: 'محمد احمد محمد احمد مهران', sectionAr: 'سكشن 3', idCode: '4260005' },
+  { num: '02', nameAr: 'مصطفى اسامه مصطفى حسن السيد', sectionAr: 'سكشن 1', idCode: '425055' },
+  { num: '03', nameAr: 'جاسر محمد سيد محمود عواد', sectionAr: 'سكشن 1', idCode: '4260218' },
+  { num: '04', nameAr: 'علي محمد علي نصير', sectionAr: 'سكشن 3', idCode: '4250455' },
+  { num: '05', nameAr: 'حسن اشرف عثمان فزاع', sectionAr: 'سكشن 9', idCode: '4240419' },
+  { num: '06', nameAr: 'على عصام عبدالجواد عبدالحفيظ', sectionAr: 'سكشن 9', idCode: '4240420' },
+  { num: '07', nameAr: 'محمود محمد صبرى عبدالعزيز متولى', sectionAr: 'سكشن 3', idCode: '4240377' },
+  { num: '08', nameAr: 'يوسف احمد رجب عبدالبديع', sectionAr: 'سكشن 3', idCode: '4260290' },
+  { num: '09', nameAr: 'احمد نبيل سليمان محمد حسن', sectionAr: 'سكشن 2', idCode: '4250057' },
+  { num: '10', nameAr: 'فادى منير سعد', sectionAr: 'سكشن 1', idCode: 'لائحة 2012' },
 ];
 
 interface StageSummary {
@@ -271,12 +630,12 @@ const WALKTHROUGH_STEPS: WalkthroughStep[] = [
   },
   {
     num: '06',
-    titleEn: '2-Layer KiCad Artwork & ngspice Export',
-    titleAr: 'ملفات KiCad الممسورة ومحاكاة ngspice',
+    titleEn: '1-Layer B.Cu KiCad Artwork & ngspice Export',
+    titleAr: 'ملفات KiCad أحادية الطبقة (B.Cu + وصلات السلك)',
     descEn:
-      'Verify zero-DRC 180 × 125 mm F.Cu/B.Cu routing, inspect manufacturing Gerbers/BOM, and download the complete KiCad 8 project bundle.',
+      'Verify zero-DRC 180 × 125 mm bottom-only (B.Cu ≥ 0.60 mm) + top wire jumper routing for local non-PTH fabrication, inspect BOM/Gerbers, and download the complete KiCad 8 project bundle.',
     descAr:
-      'راجع مسارات اللوحة (180×125 mm بصفر أخطاء DRC) وصدّر حزمة مشروع KiCad الكاملة مع ملفات المحاكاة.',
+      'راجع مسارات اللوحة أحادية الطبقة (180×125 mm بدون ثقوب مطلية وبعروض ≥ 0.60 mm مع وصلات سلك علوية) وصدّر حزمة مشروع KiCad الكاملة.',
     actionLabelEn: 'Open KiCad Export',
     actionLabelAr: 'افتح تصدير KiCad',
     scenario: 'open_kicad',
@@ -1083,6 +1442,145 @@ const BitCell: React.FC<{ value: number; highlightTone?: 'emerald' | 'crimson' }
   );
 };
 
+interface WhyRationaleSectionProps {
+  chapterKey: DesignRationaleItem['chapter'];
+  headingEn: string;
+  headingAr: string;
+  showEn: boolean;
+  showAr: boolean;
+  isPureAr: boolean;
+  compact?: boolean;
+  onSpotlightRefs: (refs: string[], label: string) => void;
+  onTraceNet?: (netName: string, sourcePin?: string) => void;
+}
+
+const WhyRationaleSection: React.FC<WhyRationaleSectionProps> = ({
+  chapterKey,
+  headingEn,
+  headingAr,
+  showEn,
+  showAr,
+  isPureAr,
+  compact = false,
+  onSpotlightRefs,
+  onTraceNet,
+}) => {
+  const items = DESIGN_RATIONALES.filter((item) => item.chapter === chapterKey);
+  if (items.length === 0) return null;
+
+  return (
+    <div className="flex flex-col gap-2.5 pt-2">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <div className="flex flex-col gap-0.5">
+          {showEn && (
+            <h3 dir="ltr" className="text-[13px] font-mono font-semibold text-amber-800 dark:text-amber-300 print-ink">
+              {headingEn}
+            </h3>
+          )}
+          {showAr && (
+            <h3 dir="rtl" className="text-xs font-semibold text-amber-800 dark:text-amber-300 print-ink font-arabic">
+              {headingAr}
+            </h3>
+          )}
+        </div>
+        <span dir="ltr" className="text-[11px] font-mono text-slate-500 dark:text-slate-400 tabular-nums">
+          {items.length} {items.length === 1 ? 'decision' : 'decisions'}
+        </span>
+      </div>
+
+      <div className="divide-y divide-slate-200 dark:divide-slate-800/80 border-y border-slate-200 dark:border-slate-800/80 bg-slate-50/45 dark:bg-[#0B0F17]/60 print:bg-white">
+        {items.map((item, idx) => (
+          <div key={item.id} className="px-3 sm:px-4 py-3.5 flex flex-col gap-2 print-avoid-break">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <div className="flex items-baseline gap-2.5 min-w-0 flex-1">
+                <span className="font-mono text-[11px] font-semibold text-amber-700 dark:text-amber-400 tabular-nums shrink-0">
+                  Q{idx + 1}
+                </span>
+                <div className="flex flex-col gap-0.5 min-w-0">
+                  {showEn && (
+                    <h4 dir="ltr" className="text-xs sm:text-[13.5px] font-semibold text-slate-900 dark:text-slate-100 print-ink">
+                      {item.questionEn}
+                    </h4>
+                  )}
+                  {showAr && (
+                    <h4
+                      dir="rtl"
+                      className={`text-xs sm:text-[13.5px] font-semibold font-arabic ${
+                        showEn ? 'text-slate-700 dark:text-slate-300 print-muted' : 'text-slate-900 dark:text-slate-100 print-ink'
+                      }`}
+                    >
+                      {item.questionAr}
+                    </h4>
+                  )}
+                </div>
+              </div>
+
+              <div className="no-print flex flex-wrap items-center gap-x-3 gap-y-1 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => onSpotlightRefs(item.refs, item.questionEn)}
+                  className="inline-flex items-center gap-1 text-[11px] font-medium text-amber-700 dark:text-amber-400 hover:underline cursor-pointer whitespace-nowrap"
+                >
+                  <span>{isPureAr ? 'تحديد' : 'Spotlight'}</span>
+                  <ArrowRight className={`w-3 h-3 ${isPureAr ? 'rotate-180' : ''}`} />
+                </button>
+                {onTraceNet && item.traceNet && (
+                  <button
+                    type="button"
+                    onClick={() => onTraceNet(item.traceNet!, item.tracePin)}
+                    className="inline-flex items-center gap-1 text-[11px] font-mono text-sky-700 dark:text-cyan-400 hover:underline cursor-pointer whitespace-nowrap"
+                  >
+                    <Zap className="w-3 h-3 shrink-0" />
+                    <span dir="ltr">{item.traceNet}</span>
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div dir="ltr" className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
+              {item.tags}
+            </div>
+
+            <div className={`grid grid-cols-1 ${compact ? '' : 'sm:grid-cols-2'} gap-3 pt-1 text-xs leading-relaxed`}>
+              <div className="flex flex-col gap-1">
+                <span className="font-mono text-[10.5px] font-semibold uppercase tracking-wider text-emerald-700 dark:text-emerald-400 print-ink">
+                  {isPureAr ? 'السبب الهندسي (لماذا وُجدت؟)' : 'Why It Exists (Design Purpose)'}
+                </span>
+                {showEn && (
+                  <p dir="ltr" className="text-slate-700 dark:text-slate-300 print-muted">
+                    {item.whyEn}
+                  </p>
+                )}
+                {showAr && (
+                  <p dir="rtl" className="text-slate-700 dark:text-slate-300 print-muted font-arabic leading-relaxed">
+                    {item.whyAr}
+                  </p>
+                )}
+              </div>
+
+              <div className="flex flex-col gap-1">
+                <span className="font-mono text-[10.5px] font-semibold uppercase tracking-wider text-rose-700 dark:text-rose-400 print-ink">
+                  {isPureAr ? 'ماذا يحدث بدونها أو عند الخطأ؟' : 'What Fails Without It'}
+                </span>
+                {showEn && (
+                  <p dir="ltr" className="text-slate-600 dark:text-slate-400 print-muted">
+                    {item.failEn}
+                  </p>
+                )}
+                {showAr && (
+                  <p dir="rtl" className="text-slate-600 dark:text-slate-400 print-muted font-arabic leading-relaxed">
+                    {item.failAr}
+                  </p>
+                )}
+              </div>
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+};
+
 export const ProjectManualView: React.FC<ProjectManualViewProps> = ({
   mode = 'full',
   liveState,
@@ -1342,7 +1840,7 @@ export const ProjectManualView: React.FC<ProjectManualViewProps> = ({
           className="print:hidden pt-3 border-t border-slate-200 dark:border-slate-800/80 flex flex-wrap items-center justify-between gap-2 text-xs font-mono tabular-nums text-slate-600 dark:text-slate-400"
         >
           <span className="text-slate-800 dark:text-slate-300">
-            180 × 125 mm · 2-Layer FR-4 · 85 THT Parts · 12 DIP ICs · 5.00V DC
+            180 × 125 mm · 1-Layer Bottom-Only (B.Cu ≥0.60mm) + Wire Jumpers · 85 THT Parts · 12 DIP ICs · 5.00V DC
           </span>
           <span className="text-slate-500 dark:text-slate-500">Doc. Rev 1.0</span>
         </div>
@@ -1365,7 +1863,7 @@ export const ProjectManualView: React.FC<ProjectManualViewProps> = ({
                   {isPureAr ? 'أبعاد اللوحة' : 'Board Footprint'}
                 </td>
                 <td className="py-1.5 px-2.5 text-slate-800 border-e border-slate-300 w-1/4" dir="ltr">
-                  180 × 125 mm (2-Layer FR-4)
+                  180 × 125 mm (1-Layer B.Cu + Jumpers)
                 </td>
                 <td className="py-1.5 px-2.5 font-semibold text-slate-900 border-e border-slate-300 w-1/4">
                   {isPureAr ? 'المكونات والشرائح' : 'Assembly BOM'}
@@ -1423,7 +1921,7 @@ export const ProjectManualView: React.FC<ProjectManualViewProps> = ({
             </div>
 
             <span className="text-xs font-mono text-slate-500 dark:text-slate-400">
-              {isPureAr ? '8 فصول هندسية · دوائر رقمية منفصلة' : '8 sections · Discrete 74HC CMOS reference'}
+              {isPureAr ? '9 فصول هندسية · دوائر رقمية منفصلة' : '9 sections · Discrete 74HC CMOS reference'}
             </span>
           </div>
         )}
@@ -1434,7 +1932,7 @@ export const ProjectManualView: React.FC<ProjectManualViewProps> = ({
         <section className="hidden print:block print-avoid-break pb-4 border-b border-slate-300">
           <div className="flex items-baseline justify-between mb-2">
             <h2 className="text-xs font-mono font-bold text-slate-900">
-              {isPureAr ? 'فهرس الأقسام الهندسية (الفصول 01–08)' : 'Table of Contents — Engineering Sections (Chapters 01–08)'}
+              {isPureAr ? 'فهرس الأقسام الهندسية (الفصول 01–09)' : 'Table of Contents — Engineering Sections (Chapters 01–09)'}
             </h2>
             <span dir="ltr" className="text-[9px] font-mono text-slate-600">
               {showEn && showAr ? 'Bilingual Archival Edition (EN / AR)' : isPureAr ? 'النسخة العربية الكاملة' : 'English Archival Edition'}
@@ -1475,14 +1973,100 @@ export const ProjectManualView: React.FC<ProjectManualViewProps> = ({
         <div className="flex flex-col gap-4">
           {showEn && (
             <p dir="ltr" className="text-[15px] text-slate-700 dark:text-slate-300 print-muted leading-[1.72]">
-              The system implements a deterministic <strong className="text-slate-900 dark:text-slate-100 print-ink">000–100 modulo-101 synchronous Up/Down decimal counter</strong> using discrete <span className="font-mono text-slate-900 dark:text-slate-200 print-ink">74HC</span> high-speed CMOS logic and an <span className="font-mono text-slate-900 dark:text-slate-200 print-ink">NE555P</span> astable timebase—without a microcontroller, firmware loop, or programmable memory. Every electrical constraint is solved directly in hardware: reverse-polarity crowbar protection with zero series rail loss, local sub-nanosecond decoupling, asymmetric <span className="font-mono">RC</span> Schmitt debouncing, idle-HIGH dual-clock gating, race-free <LatexMath math="1.0\;\mu\text{s}" /> boundary pulse stretching, and flicker-free static DC segment driving.
+              This project builds a reliable <strong className="text-slate-900 dark:text-slate-100 print-ink">000–100 Up/Down decimal counter</strong> purely out of standard <span className="font-mono text-slate-900 dark:text-slate-200 print-ink">74HC</span> logic ICs and an <span className="font-mono text-slate-900 dark:text-slate-200 print-ink">NE555P</span> timer—no Arduino, no microcontroller, and no code. Follow the seven physical steps below to trace how a button press or clock pulse becomes a lighted number on the displays, and read every &ldquo;Why X &amp; Y?&rdquo; breakdown to see exactly what problem each part solves.
             </p>
           )}
           {showAr && (
             <p dir="rtl" className="text-[15px] text-slate-700 dark:text-slate-300 print-muted font-arabic leading-[1.85]">
-              ينفّذ هذا التصميم <strong className="text-slate-900 dark:text-slate-100 print-ink">عدّاداً عشرياً متزامناً من 000 إلى 100 (معامل عدّ 101)</strong> بالكامل عبر شرائح <span dir="ltr" className="tech-ltr text-slate-900 dark:text-slate-200 print-ink">74HC</span> المنفصلة ومذبذب <span dir="ltr" className="tech-ltr text-slate-900 dark:text-slate-200 print-ink">NE555P</span> دون أي متحكم دقيق أو برمجيات. وتُعالج كل مسألة فيزيائية وزمنية بالعتاد الصرف: حماية عكس القطبية بدون هبوط جهد، وعزل موضعي لتيارات التبديل السريعة، وإزالة ارتداد الأزرار، وإبقاء خطوط الساعة الخاملة مرتفعة، وتمديد نبضات الحدود لمدة <LatexMath math="1.0\;\mu\text{s}" /> لمنع سباق البوابات، وقيادة ثابتة للشاشات بدون وميض.
+              ينفّذ هذا المشروع <strong className="text-slate-900 dark:text-slate-100 print-ink">عدّاداً عشرياً تصاعدياً وتنازلياً من 000 إلى 100</strong> بالكامل باستخدام شرائح <span dir="ltr" className="tech-ltr text-slate-900 dark:text-slate-200 print-ink">74HC</span> المنطقية ومؤقت <span dir="ltr" className="tech-ltr text-slate-900 dark:text-slate-200 print-ink">NE555P</span> دون أي متحكم دقيق أو برمجة. تتبّع الخطوات السبع التالية خطوة بخطوة لمعرفة كيف تتحول الضغطة إلى رقم مضيء على الشاشة، مع تفسير واضح لسبب وجود كل عنصر في الدائرة.
             </p>
           )}
+        </div>
+
+        {/* Step-by-Step Signal Journey (Plain-Language Walkthrough) */}
+        <div className="flex flex-col gap-2.5">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <div className="flex flex-col gap-0.5">
+              {showEn && (
+                <h3 dir="ltr" className="text-[13px] font-mono font-semibold text-slate-900 dark:text-slate-100 print-ink">
+                  Step-by-Step Signal Story: From 5V Jack to 7-Segment Display
+                </h3>
+              )}
+              {showAr && (
+                <h3 dir="rtl" className="text-xs font-semibold text-slate-800 dark:text-slate-200 print-ink font-arabic">
+                  رحلة الإشارة خطوة بخطوة: من مقبس الـ 5 فولت حتى ظهور الرقم على الشاشة
+                </h3>
+              )}
+            </div>
+            <span dir="ltr" className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
+              7 sequential steps
+            </span>
+          </div>
+
+          <div className="divide-y divide-slate-200 dark:divide-slate-800/80 border-y border-slate-200 dark:border-slate-800/80">
+            {SIGNAL_JOURNEY_STEPS.map((item) => (
+              <div key={item.step} className="py-3 flex flex-col gap-1.5 print-avoid-break">
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <div className="flex items-baseline gap-2.5 min-w-0">
+                    <span className="font-mono text-xs font-semibold text-amber-700 dark:text-amber-400 tabular-nums shrink-0">
+                      Step {item.step}
+                    </span>
+                    {showEn && (
+                      <h4 dir="ltr" className="text-xs sm:text-sm font-semibold text-slate-900 dark:text-slate-100 print-ink">
+                        {item.titleEn}
+                      </h4>
+                    )}
+                    {!showEn && showAr && (
+                      <h4 dir="rtl" className="text-xs sm:text-sm font-semibold text-slate-900 dark:text-slate-100 print-ink font-arabic">
+                        {item.titleAr}
+                      </h4>
+                    )}
+                  </div>
+
+                  <div className="no-print flex flex-wrap items-center gap-x-3 gap-y-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => onSpotlightRefs(item.refs, `Step ${item.step}: ${item.titleEn}`)}
+                      className="inline-flex items-center gap-1 text-[11px] font-medium text-amber-700 dark:text-amber-400 hover:underline cursor-pointer whitespace-nowrap"
+                    >
+                      <span>{isPureAr ? 'تحديد' : 'Spotlight'}</span>
+                      <ArrowRight className={`w-3 h-3 ${isPureAr ? 'rotate-180' : ''}`} />
+                    </button>
+                    {onTraceNet && item.traceNet && (
+                      <button
+                        type="button"
+                        onClick={() => onTraceNet(item.traceNet!, item.tracePin)}
+                        className="inline-flex items-center gap-1 text-[11px] font-mono text-sky-700 dark:text-cyan-400 hover:underline cursor-pointer whitespace-nowrap"
+                      >
+                        <Zap className="w-3 h-3 shrink-0" />
+                        <span dir="ltr">{item.traceNet}</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {showEn && showAr && (
+                  <p dir="rtl" className="text-xs font-semibold text-slate-700 dark:text-slate-300 print-muted font-arabic">
+                    {item.titleAr}
+                  </p>
+                )}
+
+                {showEn && (
+                  <p dir="ltr" className="text-xs sm:text-[13.5px] text-slate-700 dark:text-slate-300 print-muted leading-relaxed">
+                    {item.plainEn}
+                  </p>
+                )}
+                {showAr && (
+                  <p dir="rtl" className="text-xs sm:text-[13.5px] text-slate-700 dark:text-slate-300 print-muted font-arabic leading-relaxed">
+                    {item.plainAr}
+                  </p>
+                )}
+                <div dir="ltr" className="text-[11px] font-mono text-slate-500 dark:text-slate-400 print-muted">
+                  {item.parts}
+                </div>
+              </div>
+            ))}
+          </div>
         </div>
 
         {/* Fig. 1.1: Vector 4-Stage Signal-Flow Block Diagram */}
@@ -1541,6 +2125,17 @@ export const ProjectManualView: React.FC<ProjectManualViewProps> = ({
             </div>
           ))}
         </div>
+
+        <WhyRationaleSection
+          chapterKey="ch01"
+          headingEn="Why Do We Use a Single-Layer B.Cu + Top Wire Jumper PCB?"
+          headingAr="لماذا اعتمدنا لوحة نحاس سفلية فقط (طبقة واحدة) مع وصلات سلك علوية؟"
+          showEn={showEn}
+          showAr={showAr}
+          isPureAr={isPureAr}
+          onSpotlightRefs={onSpotlightRefs}
+          onTraceNet={onTraceNet}
+        />
       </section>
 
       {/* ==================== CHAPTER 02: POWER SUPPLY, PROTECTION & RESET ==================== */}
@@ -1629,6 +2224,18 @@ export const ProjectManualView: React.FC<ProjectManualViewProps> = ({
           showEn={showEn}
           showAr={showAr}
           isPureAr={isPureAr}
+        />
+
+        <WhyRationaleSection
+          chapterKey="ch02"
+          headingEn="Why Do We Have These Power, Decoupling & Reset Parts?"
+          headingAr="لماذا نضع هذه القطع في دائرة التغذية والتصفير؟"
+          showEn={showEn}
+          showAr={showAr}
+          isPureAr={isPureAr}
+          compact={isDocked}
+          onSpotlightRefs={onSpotlightRefs}
+          onTraceNet={onTraceNet}
         />
       </section>
 
@@ -1738,6 +2345,18 @@ export const ProjectManualView: React.FC<ProjectManualViewProps> = ({
           isPureAr={isPureAr}
           showEn={showEn}
           showAr={showAr}
+        />
+
+        <WhyRationaleSection
+          chapterKey="ch03"
+          headingEn="Why Do We Have These Clock, Debounce & Direction Parts?"
+          headingAr="لماذا نستخدم هذه الشرائح والمقاومات في دائرة الساعة والاتجاه؟"
+          showEn={showEn}
+          showAr={showAr}
+          isPureAr={isPureAr}
+          compact={isDocked}
+          onSpotlightRefs={onSpotlightRefs}
+          onTraceNet={onTraceNet}
         />
       </section>
 
@@ -2033,6 +2652,18 @@ export const ProjectManualView: React.FC<ProjectManualViewProps> = ({
             </table>
           </div>
         </div>
+
+        <WhyRationaleSection
+          chapterKey="ch04"
+          headingEn="Why Do We Have the 101/999 Logic, Pulse Stretchers & Grounded Pins?"
+          headingAr="لماذا نستخدم كشف 101/999 ومُطيلات النبضة وتأريض الأطراف الفائضة؟"
+          showEn={showEn}
+          showAr={showAr}
+          isPureAr={isPureAr}
+          compact={isDocked}
+          onSpotlightRefs={onSpotlightRefs}
+          onTraceNet={onTraceNet}
+        />
       </section>
 
       {/* ==================== CHAPTER 05: 74HC4511 DECODERS & INTERACTIVE BCD LAB ==================== */}
@@ -2102,6 +2733,18 @@ export const ProjectManualView: React.FC<ProjectManualViewProps> = ({
           showEn={showEn}
           showAr={showAr}
           isPureAr={isPureAr}
+        />
+
+        <WhyRationaleSection
+          chapterKey="ch05"
+          headingEn="Why 21 Resistors, 74HC4511N & Common-Cathode 5161AS/5611AS (Not 5011BS)?"
+          headingAr="لماذا 21 مقاومة وشاشات كاثود مشترك 5161AS/5611AS (وليس 5011BS)؟"
+          showEn={showEn}
+          showAr={showAr}
+          isPureAr={isPureAr}
+          compact={isDocked}
+          onSpotlightRefs={onSpotlightRefs}
+          onTraceNet={onTraceNet}
         />
 
         {/* Interactive 0–100 BCD Explorer */}
@@ -2661,7 +3304,7 @@ export const ProjectManualView: React.FC<ProjectManualViewProps> = ({
       </section>
 
       {/* ==================== CHAPTER 08: COMPLETE BILL OF MATERIALS ==================== */}
-      <section id={CHAPTERS[7].id} className="scroll-mt-24 flex flex-col gap-5 pb-12">
+      <section id={CHAPTERS[7].id} className="scroll-mt-24 flex flex-col gap-5">
         <ChapterHeader
           chapter={CHAPTERS[7]}
           showEn={showEn}
@@ -2768,6 +3411,72 @@ export const ProjectManualView: React.FC<ProjectManualViewProps> = ({
                   </tr>
                 );
               })}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      {/* ==================== CHAPTER 09: PROJECT CONTRIBUTORS ==================== */}
+      <section id={CHAPTERS[8].id} className="scroll-mt-24 flex flex-col gap-5 pb-12">
+        <ChapterHeader
+          chapter={CHAPTERS[8]}
+          showEn={showEn}
+          showAr={showAr}
+          isPureAr={isPureAr}
+          compact={isDocked}
+        />
+
+        <div className="flex flex-col gap-2">
+          {showEn && (
+            <p dir="ltr" className="text-sm text-slate-700 dark:text-slate-300 print-muted leading-relaxed">
+              Hardware design, schematic capture, 1-layer bottom-copper PCB layout, lab assembly, and project documentation prepared by the Modern Academy engineering team ({PROJECT_CONTRIBUTORS.length} members).
+            </p>
+          )}
+          {showAr && (
+            <p dir="rtl" className="text-sm text-slate-700 dark:text-slate-300 print-muted font-arabic leading-relaxed">
+              أسماء الطلاب المشاركين في تصميم الدائرة، رسم اللوحة أحادية الطبقة، التجميع العملي، وإعداد التقرير الهندسي لمشروع العدّاد الرقمي <span dir="ltr" className="tech-ltr">0/100 BCD</span> ({PROJECT_CONTRIBUTORS.length} مشاركين).
+            </p>
+          )}
+        </div>
+
+        <div className="overflow-x-auto print:overflow-visible border-y border-slate-200 dark:border-slate-800/90 bg-white dark:bg-transparent print-avoid-break">
+          <table className="w-full text-start border-collapse text-xs sm:text-sm" dir="rtl">
+            <thead className="bg-slate-50/95 dark:bg-[#0D1119]/95 border-b border-slate-200 dark:border-slate-800">
+              <tr className="text-[11px] font-arabic text-slate-600 dark:text-slate-400">
+                <th className="py-2.5 pe-3 font-medium text-right whitespace-nowrap">#</th>
+                <th className="py-2.5 px-3 font-medium text-right">
+                  {isPureAr ? 'اسم الطالب' : 'Contributor Name · اسم الطالب'}
+                </th>
+                <th className="py-2.5 px-3 font-medium text-right whitespace-nowrap">
+                  {isPureAr ? 'السكشن' : 'Section · السكشن'}
+                </th>
+                <th className="py-2.5 ps-3 font-medium text-left whitespace-nowrap">
+                  {isPureAr ? 'الكود / اللائحة' : 'Student ID · الكود'}
+                </th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-200/80 dark:divide-slate-800/60">
+              {PROJECT_CONTRIBUTORS.map((member) => (
+                <tr key={`${member.num}-${member.nameAr}`} className="hover:bg-slate-50 dark:hover:bg-slate-800/35 transition-colors">
+                  <td className="py-2.5 pe-3 font-mono text-xs font-semibold text-amber-700 dark:text-amber-400 tabular-nums text-right whitespace-nowrap">
+                    {member.num}
+                  </td>
+                  <td className="py-2.5 px-3 font-arabic font-medium text-slate-900 dark:text-slate-100 print-ink text-right">
+                    {member.nameAr}
+                  </td>
+                  <td className="py-2.5 px-3 font-arabic text-slate-700 dark:text-slate-300 print-muted text-right whitespace-nowrap">
+                    {member.sectionAr}
+                  </td>
+                  <td
+                    dir={/[\u0600-\u06FF]/.test(member.idCode) ? 'rtl' : 'ltr'}
+                    className={`py-2.5 ps-3 tabular-nums text-left text-slate-800 dark:text-slate-200 print-ink whitespace-nowrap ${
+                      /[\u0600-\u06FF]/.test(member.idCode) ? 'font-arabic font-medium' : 'font-mono'
+                    }`}
+                  >
+                    {member.idCode}
+                  </td>
+                </tr>
+              ))}
             </tbody>
           </table>
         </div>
@@ -2893,7 +3602,7 @@ export const ProjectManualView: React.FC<ProjectManualViewProps> = ({
               />
             </div>
             <div className="text-[11px] text-slate-500">
-              {isPureAr ? '8 فصول · المواصفات الهندسية' : '8 chapters · Rev 1.0'}
+              {isPureAr ? '9 فصول · المواصفات الهندسية' : '9 chapters · Rev 1.0'}
             </div>
           </div>
 

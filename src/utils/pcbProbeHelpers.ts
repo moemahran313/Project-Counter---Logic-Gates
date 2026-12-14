@@ -179,7 +179,7 @@ export function getNetDetail(netName: string, state: CircuitState): string {
     default:
       if (netName.startsWith('DS')) return `7-segment display anode bus (${netName})`;
       if (netName.includes('_Q')) return `4-bit BCD counter output bus (${netName})`;
-      return `Routed 2-layer copper net (${netName})`;
+      return `Routed 1-layer B.Cu copper net (${netName})`;
   }
 }
 

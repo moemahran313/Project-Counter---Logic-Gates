@@ -23,6 +23,7 @@ import {
   BOARD_W_MM,
   MOUNTING_HOLES,
   PlacedComponent,
+  WireJumper,
   buildNetTable,
   buildPlacedComponents,
   collectWorldPads,
@@ -561,23 +562,25 @@ const StaticBoardBaseLayer = React.memo<{
 ));
 StaticBoardBaseLayer.displayName = 'StaticBoardBaseLayer';
 
-/** Memoized static plated vias & ENIG gold PTH solder pads (never repaints on clock ticks) */
-const StaticViasAndPadsLayer = React.memo<{
-  vias: ReturnType<typeof routePcbGeometry>['vias'];
+/** Memoized static non-PTH B.Cu pads & jumper drill holes (0 plated vias, never repaints on clock ticks) */
+const StaticNonPthPadsLayer = React.memo<{
+  jumpers: WireJumper[];
   components: PlacedComponent[];
-}>(({ vias, components }) => (
+}>(({ jumpers, components }) => (
   <>
-    {/* Plated Vias */}
+    {/* Jumper Through-Hole Bore Drills & Underside B.Cu X-Ray Rings */}
     <g>
-      {vias.map((via, idx) => (
-        <g key={`via-${idx}`}>
-          <circle cx={via.x} cy={via.y} r={0.34} fill="#D4AF37" stroke="#1A331E" strokeWidth={0.08} />
-          <circle cx={via.x} cy={via.y} r={0.16} fill="#101812" />
+      {jumpers.map((j) => (
+        <g key={`jpad-${j.id}`}>
+          <circle cx={j.x1} cy={j.y1} r={j.padSize / 2} fill="url(#goldPadGrad)" opacity={0.55} stroke="#854D0E" strokeWidth={0.08} />
+          <circle cx={j.x1} cy={j.y1} r={j.drill / 2} fill="#101812" />
+          <circle cx={j.x2} cy={j.y2} r={j.padSize / 2} fill="url(#goldPadGrad)" opacity={0.55} stroke="#854D0E" strokeWidth={0.08} />
+          <circle cx={j.x2} cy={j.y2} r={j.drill / 2} fill="#101812" />
         </g>
       ))}
     </g>
 
-    {/* ENIG GOLD PTH SOLDER PADS & PIN-1 SILKSCREEN */}
+    {/* NON-PTH B.Cu SOLDER PADS (X-RAY RING) & PIN-1 SILKSCREEN */}
     <g>
       {components.map((comp) => {
         const pads = getLocalPads(comp.kind);
@@ -600,6 +603,7 @@ const StaticViasAndPadsLayer = React.memo<{
                       height={lp.size}
                       rx={0.14}
                       fill="url(#goldPadGrad)"
+                      opacity={0.78}
                       stroke="#854D0E"
                       strokeWidth={0.1}
                     />
@@ -610,6 +614,7 @@ const StaticViasAndPadsLayer = React.memo<{
                     cy={lp.ly}
                     r={lp.size / 2}
                     fill="url(#goldPadGrad)"
+                    opacity={0.78}
                     stroke="#854D0E"
                     strokeWidth={0.1}
                   />
@@ -623,7 +628,7 @@ const StaticViasAndPadsLayer = React.memo<{
     </g>
   </>
 ));
-StaticViasAndPadsLayer.displayName = 'StaticViasAndPadsLayer';
+StaticNonPthPadsLayer.displayName = 'StaticNonPthPadsLayer';
 
 export const PcbCanvas: React.FC<PcbCanvasProps> = React.memo(({
   state,
@@ -733,7 +738,7 @@ export const PcbCanvas: React.FC<PcbCanvasProps> = React.memo(({
 
   const spotlightSet = useMemo(() => new Set(spotlightRefs ?? []), [spotlightRefs]);
 
-  // Exact 180x125mm component placement & real 2-layer A* routed copper traces (cached once)
+  // Exact 180x125mm component placement & 1-layer B.Cu (>=0.60mm) + Top Wire Jumpers routing (cached once)
   const components = useMemo(() => buildPlacedComponents(), []);
   const routeGeom = useMemo(() => routePcbGeometry(), []);
   const allPads = useMemo(() => {
@@ -742,7 +747,7 @@ export const PcbCanvas: React.FC<PcbCanvasProps> = React.memo(({
   }, [components]);
 
   const netContinuityIndex = useMemo(
-    () => buildNetContinuityIndex(allPads, routeGeom.segments, routeGeom.vias),
+    () => buildNetContinuityIndex(allPads, routeGeom.segments, routeGeom.vias, routeGeom.jumpers),
     [allPads, routeGeom]
   );
 
@@ -815,24 +820,20 @@ export const PcbCanvas: React.FC<PcbCanvasProps> = React.memo(({
     }
   }, [externalTraceRequest, continuityBeep]);
 
-  // Group routed copper segments by layer + netName for silky-smooth SVG rendering & instant net probing
+  // Group routed bottom copper segments by netName for silky-smooth SVG rendering & instant net probing
   const groupedTracks = useMemo(() => {
-    const fcu = new Map<string, { d: string; width: number }>();
     const bcu = new Map<string, { d: string; width: number }>();
     for (const seg of routeGeom.segments) {
-      const target = seg.layer === 'F.Cu' ? fcu : bcu;
-      const existing = target.get(seg.netName);
+      const existing = bcu.get(seg.netName);
       const part = `M${seg.x1} ${seg.y1}L${seg.x2} ${seg.y2}`;
       if (existing) {
         existing.d += part;
       } else {
-        target.set(seg.netName, { d: part, width: seg.width });
+        bcu.set(seg.netName, { d: part, width: seg.width });
       }
     }
     return {
-      fcu: Array.from(fcu.entries()).map(([netName, data]) => ({ netName, ...data })),
       bcu: Array.from(bcu.entries()).map(([netName, data]) => ({ netName, ...data })),
-      fcuMap: fcu,
       bcuMap: bcu,
     };
   }, [routeGeom]);
@@ -1263,7 +1264,8 @@ export const PcbCanvas: React.FC<PcbCanvasProps> = React.memo(({
               allPads,
               routeGeom.vias,
               routeGeom.segments,
-              'F.Cu'
+              'B.Cu',
+              routeGeom.jumpers
             );
             if (feat) {
               if (feat.netName) {
@@ -1285,21 +1287,21 @@ export const PcbCanvas: React.FC<PcbCanvasProps> = React.memo(({
 
   const boardHeaderSilk = '0/100 BCD UP/DOWN COUNTER · MUHAMMAD MAHRAN (TH-3/4260005)';
 
-  const getTrackColor = (netName: string, layer: 'F.Cu' | 'B.Cu'): string => {
+  const getTrackColor = (netName: string, isJumper = false): string => {
     if (!showTraces) {
-      return layer === 'F.Cu' ? '#2E5834' : '#162C19';
+      return isJumper ? '#CBD5E1' : '#26532D';
     }
     const sig = getNetSignal(netName, state, signals);
     switch (sig) {
       case 'HIGH':
-        return layer === 'F.Cu' ? '#EF4444' : '#B91C1C';
+        return isJumper ? '#F87171' : '#EF4444';
       case 'LOW':
-        return layer === 'F.Cu' ? '#3B82F6' : '#1D4ED8';
+        return isJumper ? '#60A5FA' : '#3B82F6';
       case 'CLK':
         return '#FACC15';
       case 'OFF':
       default:
-        return '#334155';
+        return isJumper ? '#64748B' : '#334155';
     }
   };
 
@@ -1481,8 +1483,8 @@ export const PcbCanvas: React.FC<PcbCanvasProps> = React.memo(({
               aria-pressed={continuityMode}
               title={
                 isAr
-                  ? 'وضع فحص الاستمرارية [C] — انقر أي طرف أو مسار لإضاءة الشبكة الكاملة مع صوت الفاحص'
-                  : 'Net Continuity Probe [C] — Click any pin, pad, via, or trace to illuminate full net across F.Cu & B.Cu'
+                  ? 'وضع فحص الاستمرارية [C] — انقر أي طرف أو وصلة سلك أو مسار B.Cu لإضاءة الشبكة الكاملة'
+                  : 'Net Continuity Probe [C] — Click any pin, pad, wire jumper, or B.Cu trace to illuminate full net'
               }
               className={`inline-flex items-center gap-1 h-7 sm:h-6 px-2 rounded-[2px] border font-mono text-[11px] transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 continuityMode || tracedNet
@@ -1704,7 +1706,7 @@ export const PcbCanvas: React.FC<PcbCanvasProps> = React.memo(({
                       {formatContinuityPinChain(tracedNetInfo, tracedNet.sourcePin, 5)}
                     </span>
                     <span className="hidden sm:inline text-slate-500 dark:text-slate-400 text-[10px]">
-                      ({tracedNetInfo.pads.length}p{tracedNetInfo.vias.length > 0 ? ` · ${tracedNetInfo.vias.length}v` : ''} · {tracedNetInfo.layerSummary})
+                      ({tracedNetInfo.pads.length}p{tracedNetInfo.jumpers.length > 0 ? ` · ${tracedNetInfo.jumpers.length}j` : ''} · {tracedNetInfo.layerSummary})
                     </span>
                     <div className="flex items-center gap-1 ms-auto">
                       <button
@@ -1741,7 +1743,7 @@ export const PcbCanvas: React.FC<PcbCanvasProps> = React.memo(({
                       <span>{isAr ? 'فحص التوصيل' : 'Continuity'}</span>
                     </span>
                     <span className="text-slate-600 dark:text-slate-300 truncate">
-                      {isAr ? 'انقر أي طرف أو مسار (الأمام أو الخلف)' : 'Click any IC pin, solder pad, via, or trace (Front/Back)'}
+                      {isAr ? 'انقر أي طرف أو وصلة سلك أو مسار B.Cu (الأمام أو الخلف)' : 'Click any IC pin, solder pad, wire jumper, or B.Cu trace (Front/Back)'}
                     </span>
                     <button
                       type="button"
@@ -2303,7 +2305,7 @@ export const PcbCanvas: React.FC<PcbCanvasProps> = React.memo(({
                       fontSize={2.1}
                       fontFamily="IBM Plex Mono, monospace"
                     >
-                      DWG: 0-100 BCD UP/DOWN COUNTER · REV 2.4 · 1.6mm FR-4 2-LAYER · 1 OZ CU · ENIG
+                      DWG: 0-100 BCD UP/DOWN COUNTER · REV C-1L · 1.6mm FR-4 1-LAYER B.Cu + WIRE JUMPERS · NON-PTH
                     </text>
                   </g>
                 </g>
@@ -2312,16 +2314,16 @@ export const PcbCanvas: React.FC<PcbCanvasProps> = React.memo(({
               {/* ==================== 180x125mm FR-4 PCB SUBSTRATE (MEMOIZED) ==================== */}
               <StaticBoardBaseLayer backdrop={backdrop} boardHeaderSilk={boardHeaderSilk} />
 
-          {/* ==================== REAL 2-LAYER ROUTED COPPER TRACES ==================== */}
+          {/* ==================== 1-LAYER BOTTOM-ONLY (B.Cu >=0.60mm) ROUTED COPPER TRACES ==================== */}
           <g strokeLinecap="round" strokeLinejoin="round" fill="none">
-            {/* B.Cu (Bottom Layer Traces) */}
             {groupedTracks.bcu.map((tr) => {
-              const stroke = getTrackColor(tr.netName, 'B.Cu');
+              const stroke = getTrackColor(tr.netName, false);
               const sig = getNetSignal(tr.netName, state, signals);
               const isHovered = hoveredNet === tr.netName;
               const isTraced = tracedNet?.netName === tr.netName;
               const isDimmed = Boolean(tracedNet && !isTraced);
               const isClk = showTraces && sig === 'CLK' && !isDimmed;
+              const isHigh = showTraces && sig === 'HIGH' && !isDimmed;
               return (
                 <g
                   key={`bcu-${tr.netName}`}
@@ -2339,37 +2341,42 @@ export const PcbCanvas: React.FC<PcbCanvasProps> = React.memo(({
                     setProbe(null);
                   }}
                 >
-                  <path d={tr.d} stroke="transparent" strokeWidth={1.3} />
+                  <path d={tr.d} stroke="transparent" strokeWidth={1.4} />
                   <path
                     d={tr.d}
-                    stroke={isTraced ? '#38BDF8' : isHovered ? '#F59E0B' : stroke}
-                    strokeWidth={isTraced ? tr.width + 0.34 : isHovered ? tr.width + 0.22 : tr.width + 0.06}
-                    opacity={isDimmed ? 0.16 : isTraced ? 0.96 : showTraces ? 0.62 : 0.48}
+                    stroke={isTraced ? '#22D3EE' : isHovered ? '#F59E0B' : stroke}
+                    strokeWidth={isTraced ? tr.width + 0.34 : isHovered ? tr.width + 0.22 : tr.width}
+                    opacity={isDimmed ? 0.16 : isTraced ? 0.98 : showTraces ? 0.92 : 0.66}
+                    filter={isTraced || isHovered || isHigh || isClk ? 'url(#traceGlow)' : undefined}
                     className={isClk ? 'trace-clk-pulse' : undefined}
                   />
                 </g>
               );
             })}
+          </g>
 
-            {/* F.Cu (Top Layer Traces under green solder mask or live signal colors) */}
-            {groupedTracks.fcu.map((tr) => {
-              const stroke = getTrackColor(tr.netName, 'F.Cu');
-              const sig = getNetSignal(tr.netName, state, signals);
-              const isHovered = hoveredNet === tr.netName;
-              const isTraced = tracedNet?.netName === tr.netName;
+          {/* ==================== NON-PTH B.Cu PADS & JUMPER BORES (MEMOIZED) ==================== */}
+          <StaticNonPthPadsLayer jumpers={routeGeom.jumpers} components={components} />
+
+          {/* ==================== TOP WIRE JUMPERS (JMP1..JMPN) ==================== */}
+          <g strokeLinecap="round" strokeLinejoin="round" fill="none">
+            {routeGeom.jumpers.map((j) => {
+              const sig = getNetSignal(j.netName, state, signals);
+              const wireColor = getTrackColor(j.netName, true);
+              const isHovered = hoveredNet === j.netName;
+              const isTraced = tracedNet?.netName === j.netName;
               const isDimmed = Boolean(tracedNet && !isTraced);
-              const isClk = showTraces && sig === 'CLK' && !isDimmed;
-              const isHigh = showTraces && sig === 'HIGH' && !isDimmed;
               return (
                 <g
-                  key={`fcu-${tr.netName}`}
+                  key={j.id}
                   className="cursor-crosshair"
+                  opacity={isDimmed ? 0.22 : 1}
                   onMouseEnter={() => {
-                    setHoveredNet(tr.netName);
+                    setHoveredNet(j.netName);
                     setProbe({
-                      net: `${tr.netName} (F.Cu)`,
+                      net: `${j.id} · ${j.netName} (Top Wire Jumper)`,
                       signal: sig,
-                      detail: getNetDetail(tr.netName, state),
+                      detail: getNetDetail(j.netName, state),
                     });
                   }}
                   onMouseLeave={() => {
@@ -2377,27 +2384,47 @@ export const PcbCanvas: React.FC<PcbCanvasProps> = React.memo(({
                     setProbe(null);
                   }}
                 >
-                  <path d={tr.d} stroke="transparent" strokeWidth={1.4} />
-                  <path
-                    d={tr.d}
-                    stroke={isTraced ? '#22D3EE' : isHovered ? '#F59E0B' : stroke}
-                    strokeWidth={isTraced ? tr.width + 0.38 : isHovered ? tr.width + 0.25 : tr.width + 0.14}
-                    opacity={isDimmed ? 0.18 : 1}
-                    filter={isTraced || isHovered || isHigh || isClk ? 'url(#traceGlow)' : undefined}
-                    className={isClk ? 'trace-clk-pulse' : undefined}
+                  <line x1={j.x1} y1={j.y1} x2={j.x2} y2={j.y2} stroke="transparent" strokeWidth={1.5} />
+                  {/* Subtle wire drop shadow on green mask */}
+                  <line x1={j.x1 + 0.22} y1={j.y1 + 0.28} x2={j.x2 + 0.22} y2={j.y2 + 0.28} stroke="rgba(0,0,0,0.42)" strokeWidth={0.55} />
+                  {/* Insulated/tinned solid-core jumper wire */}
+                  <line
+                    x1={j.x1}
+                    y1={j.y1}
+                    x2={j.x2}
+                    y2={j.y2}
+                    stroke={isTraced ? '#22D3EE' : isHovered ? '#F59E0B' : wireColor}
+                    strokeWidth={isTraced || isHovered ? 0.62 : 0.44}
                   />
-                  {/* Subtle top-copper ridge glint in realistic solder-mask mode */}
-                  {!showTraces && !isHovered && !tracedNet && (
-                    <path d={tr.d} stroke="#3B6E43" strokeWidth={Math.max(0.12, tr.width * 0.48)} opacity={0.8} />
+                  {/* Metallic highlight strip */}
+                  <line
+                    x1={j.x1}
+                    y1={j.y1}
+                    x2={j.x2}
+                    y2={j.y2}
+                    stroke="rgba(255,255,255,0.45)"
+                    strokeWidth={0.14}
+                  />
+                  {/* End solder lead dots */}
+                  <circle cx={j.x1} cy={j.y1} r={0.28} fill="#E2E8F0" stroke="#475569" strokeWidth={0.08} />
+                  <circle cx={j.x2} cy={j.y2} r={0.28} fill="#E2E8F0" stroke="#475569" strokeWidth={0.08} />
+                  {showLabels && (
+                    <text
+                      x={(j.x1 + j.x2) / 2}
+                      y={(j.y1 + j.y2) / 2 - 0.7}
+                      textAnchor="middle"
+                      fill="#A5F3FC"
+                      fontSize={1.15}
+                      fontFamily="IBM Plex Mono, monospace"
+                      fontWeight={600}
+                    >
+                      {j.id}
+                    </text>
                   )}
                 </g>
               );
             })}
-
           </g>
-
-          {/* ==================== PLATED VIAS & ENIG GOLD PTH PADS (MEMOIZED) ==================== */}
-          <StaticViasAndPadsLayer vias={routeGeom.vias} components={components} />
 
           {/* ==================== 85 PHOTOREALISTIC THT COMPONENTS ==================== */}
           <g
@@ -2795,7 +2822,7 @@ export const PcbCanvas: React.FC<PcbCanvasProps> = React.memo(({
             </g>
           )}
 
-          {/* ==================== 2D NET CONTINUITY X-RAY HIGHLIGHT LAYER (F.Cu + B.Cu + VIAS + PADS) ==================== */}
+          {/* ==================== 2D NET CONTINUITY X-RAY HIGHLIGHT LAYER (B.Cu + TOP JUMPERS + PADS) ==================== */}
           {tracedNet && tracedNetInfo && (
             <g pointerEvents="none" strokeLinecap="round" strokeLinejoin="round" fill="none">
               {/* Continuous B.Cu GND plane perimeter glow when tracing GND */}
@@ -2813,7 +2840,7 @@ export const PcbCanvas: React.FC<PcbCanvasProps> = React.memo(({
                 />
               )}
 
-              {/* Bottom Layer (B.Cu) illuminated X-ray path (dashed luminous blue-cyan) */}
+              {/* Bottom Layer (B.Cu) illuminated X-ray path */}
               {(() => {
                 const bcuTrack = groupedTracks.bcuMap.get(tracedNet.netName);
                 if (!bcuTrack) return null;
@@ -2821,56 +2848,52 @@ export const PcbCanvas: React.FC<PcbCanvasProps> = React.memo(({
                   <g>
                     <path
                       d={bcuTrack.d}
-                      stroke="#38BDF8"
-                      strokeWidth={bcuTrack.width + 0.9}
-                      opacity={0.42}
+                      stroke="#06B6D4"
+                      strokeWidth={bcuTrack.width + 0.95}
+                      opacity={0.48}
                       filter="url(#traceGlow)"
                     />
                     <path
                       d={bcuTrack.d}
-                      stroke="#93C5FD"
-                      strokeWidth={bcuTrack.width + 0.25}
-                      strokeDasharray="1.8 0.95"
-                      opacity={0.95}
-                    />
-                  </g>
-                );
-              })()}
-
-              {/* Top Layer (F.Cu) illuminated path (solid electric cyan with bright core) */}
-              {(() => {
-                const fcuTrack = groupedTracks.fcuMap.get(tracedNet.netName);
-                if (!fcuTrack) return null;
-                return (
-                  <g>
-                    <path
-                      d={fcuTrack.d}
-                      stroke="#06B6D4"
-                      strokeWidth={fcuTrack.width + 1.0}
-                      opacity={0.52}
-                      filter="url(#traceGlow)"
-                    />
-                    <path
-                      d={fcuTrack.d}
                       stroke="#22D3EE"
-                      strokeWidth={fcuTrack.width + 0.34}
+                      strokeWidth={bcuTrack.width + 0.32}
                       opacity={0.98}
                     />
                     <path
-                      d={fcuTrack.d}
+                      d={bcuTrack.d}
                       stroke="#ECFEFF"
-                      strokeWidth={Math.max(0.18, fcuTrack.width * 0.45)}
-                      opacity={0.92}
+                      strokeWidth={Math.max(0.18, bcuTrack.width * 0.4)}
+                      opacity={0.9}
                     />
                   </g>
                 );
               })()}
 
-              {/* Highlighted Plated Vias connecting F.Cu <-> B.Cu */}
-              {tracedNetInfo.vias.map((via, idx) => (
-                <g key={`c-via-${idx}`}>
-                  <circle cx={via.x} cy={via.y} r={1.05} fill="rgba(34, 211, 238, 0.28)" stroke="#67E8F9" strokeWidth={0.28} />
-                  <circle cx={via.x} cy={via.y} r={0.48} fill="#ECFEFF" stroke="#0891B2" strokeWidth={0.14} />
+              {/* Highlighted Top Wire Jumpers bridging B.Cu islands */}
+              {tracedNetInfo.jumpers.map((j) => (
+                <g key={`c-jmp-${j.id}`}>
+                  <line
+                    x1={j.x1}
+                    y1={j.y1}
+                    x2={j.x2}
+                    y2={j.y2}
+                    stroke="#06B6D4"
+                    strokeWidth={1.1}
+                    opacity={0.55}
+                    filter="url(#traceGlow)"
+                  />
+                  <line
+                    x1={j.x1}
+                    y1={j.y1}
+                    x2={j.x2}
+                    y2={j.y2}
+                    stroke="#ECFEFF"
+                    strokeWidth={0.48}
+                    strokeDasharray="1.4 0.7"
+                    opacity={0.98}
+                  />
+                  <circle cx={j.x1} cy={j.y1} r={0.85} fill="rgba(34, 211, 238, 0.3)" stroke="#67E8F9" strokeWidth={0.26} />
+                  <circle cx={j.x2} cy={j.y2} r={0.85} fill="rgba(34, 211, 238, 0.3)" stroke="#67E8F9" strokeWidth={0.26} />
                 </g>
               ))}
 
@@ -3001,7 +3024,7 @@ export const PcbCanvas: React.FC<PcbCanvasProps> = React.memo(({
                       {formatContinuityPinChain(tracedNetInfo, tracedNet.sourcePin, 5)}
                     </span>
                     <span className="hidden sm:inline text-slate-500 dark:text-slate-400 text-[10px]">
-                      ({tracedNetInfo.pads.length}p{tracedNetInfo.vias.length > 0 ? ` · ${tracedNetInfo.vias.length}v` : ''} · {tracedNetInfo.layerSummary})
+                      ({tracedNetInfo.pads.length}p{tracedNetInfo.jumpers.length > 0 ? ` · ${tracedNetInfo.jumpers.length}j` : ''} · {tracedNetInfo.layerSummary})
                     </span>
                     <div className="flex items-center gap-1 ms-auto">
                       <button
@@ -3038,7 +3061,7 @@ export const PcbCanvas: React.FC<PcbCanvasProps> = React.memo(({
                       <span>{isAr ? 'فحص التوصيل' : 'Continuity'}</span>
                     </span>
                     <span className="text-slate-600 dark:text-slate-300 truncate">
-                      {isAr ? 'انقر أي طرف شريحة أو مسار لإضاءة الشبكة الكاملة' : 'Click any IC pin, pad, via, or trace to illuminate its net'}
+                      {isAr ? 'انقر أي طرف شريحة أو وصلة سلك أو مسار B.Cu لإضاءة الشبكة' : 'Click any IC pin, pad, wire jumper, or B.Cu trace to illuminate its net'}
                     </span>
                     <button
                       type="button"
@@ -3213,9 +3236,9 @@ export const PcbCanvas: React.FC<PcbCanvasProps> = React.memo(({
                 <span className="hidden sm:inline">
                   {viewMode === '3d' ? (
                     isAr ? (
-                      'اسحب للتدوير 360° وفحص اللحام والفتحات والمسارات بالخلف · مرّر المؤشر للفحص · انقر SW1–SW3 أو RV1'
+                      'اسحب للتدوير 360° وفحص اللحام بالخلف ووصلات السلك العلوية · مرّر المؤشر للفحص · انقر SW1–SW3 أو RV1'
                     ) : (
-                      'Drag to orbit 360° & inspect back solder fillets, vias & B.Cu routing · Hover part/pad to probe · Click SW1–SW3, BTN_CLK, BTN_RST, RV1'
+                      'Drag to orbit 360° & inspect back B.Cu solder fillets & top wire jumpers · Hover part/pad to probe · Click SW1–SW3, BTN_CLK, BTN_RST, RV1'
                     )
                   ) : isAr ? (
                     <>

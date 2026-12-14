@@ -1,11 +1,10 @@
-import { buildPlacedComponents, PlacedComponent } from './kicadExporter';
+import { buildKicadSingleLayerNetData, buildPlacedComponents, PlacedComponent } from './kicadExporter';
 
 /**
  * KiCad 8/9 Simulation-Ready Schematic (.kicad_sch), XSPICE/ngspice Model Library (.lib),
  * and Pre-Configured Simulator Workbook (.wbk) Generator.
  *
- * Strictly bundled ONLY in the optional KiCad 3D Models Edition ZIP.
- * Guaranteed 100% pin-to-net parity with buildPlacedComponents() in kicadExporter.ts.
+ * Strictly 100% pin-to-net parity with the 1-Layer Bottom-Only (B.Cu + JMP1..N) PCB.
  */
 
 const ROOT_SCH_UUID = '7b2a4e10-9c3d-4f81-a6e2-01003d5c0001';
@@ -70,7 +69,8 @@ interface LibSymbolDef {
     | 'sw_spdt'
     | 'sw_push'
     | 'pot'
-    | 'vdc';
+    | 'vdc'
+    | 'jumper_h';
   boxHalfW?: number;
   boxHalfH?: number;
   refOffset: [number, number]; // lib Y-UP offsets
@@ -193,6 +193,19 @@ function buildLibraryDefs(): Map<string, LibSymbolDef> {
         { num: '1', name: 'K', side: 'right', lx: 5.08, ly: 0, length: 3.81, elecType: 'passive' },
       ],
       refOffset: [0, 3.81],
+      valOffset: [0, -2.54],
+    },
+    // Horizontal Top Wire Jumper (1 mOhm SPICE zero-ohm bridge for single-layer PCB)
+    {
+      libId: 'LogicBench:Wire_Jumper',
+      shortName: 'Wire_Jumper',
+      refPrefix: 'JMP',
+      bodyKind: 'jumper_h',
+      pins: [
+        { num: '1', name: '~', side: 'left', lx: -5.08, ly: 0, length: 2.54, elecType: 'passive' },
+        { num: '2', name: '~', side: 'right', lx: 5.08, ly: 0, length: 2.54, elecType: 'passive' },
+      ],
+      refOffset: [0, 2.54],
       valOffset: [0, -2.54],
     },
     // Horizontal PPTC Fuse
@@ -579,6 +592,12 @@ function renderLibSymbol(def: LibSymbolDef): string {
         (polyline (pts (xy -0.254 1.778) (xy 0.762 2.794)) (stroke (width 0.1524) (type default)) (fill (type none)))
         (polyline (pts (xy 0.762 1.524) (xy 1.778 2.54)) (stroke (width 0.1524) (type default)) (fill (type none)))`;
     }
+  } else if (def.bodyKind === 'jumper_h') {
+    graphics = `
+        (arc (start -2.54 0) (mid 0 1.651) (end 2.54 0)
+          (stroke (width 0.3048) (type default))
+          (fill (type none))
+        )`;
   } else if (def.bodyKind === 'vdc') {
     graphics = `
         (circle (center 0 0) (radius 2.54)
@@ -595,6 +614,7 @@ function renderLibSymbol(def: LibSymbolDef): string {
     def.bodyKind === 'cap_v' ||
     def.bodyKind === 'cap_pol_v' ||
     def.bodyKind === 'fuse_h' ||
+    def.bodyKind === 'jumper_h' ||
     def.bodyKind === 'vdc';
 
   const pinsBlock = def.pins
@@ -949,6 +969,7 @@ export function generateKicadSchematic(): string {
   const uuid = createSchUuidGenerator();
   const libMap = buildLibraryDefs();
   const pcbComps = buildPlacedComponents();
+  const netData = buildKicadSingleLayerNetData();
   const positions = getSchematicPositions();
 
   // Build lib_symbols section
@@ -1160,11 +1181,19 @@ ${pinUuids}
     },
   });
 
-  // 2. Place ALL 85 PCB Components with 100% netlist parity
+  // 2. Place ALL 85 PCB Components with 100% single-layer B.Cu netlist parity
   for (const c of pcbComps) {
     const xy = positions[c.ref];
     if (!xy) throw new Error(`Missing schematic placement for ${c.ref}`);
     const sim = getComponentSimMapping(c);
+    const remappedPins: Record<string, string> = {};
+    for (const [pinNum, origNet] of Object.entries(c.pins)) {
+      if (!origNet) {
+        remappedPins[pinNum] = '';
+      } else {
+        remappedPins[pinNum] = netData.padNetNames.get(`${c.ref}:${pinNum}`) ?? origNet;
+      }
+    }
     placeDevice({
       ref: c.ref,
       value: sim.spiceValue,
@@ -1172,12 +1201,45 @@ ${pinUuids}
       libId: sim.libId,
       sx: xy[0],
       sy: xy[1],
-      pins: c.pins,
+      pins: remappedPins,
       inBom: true,
       onBoard: true,
       sim,
     });
   }
+
+  // 2B. Place ALL Top Wire Jumpers (JMP1..JMPN) into Stage 6 so schematic <-> PCB 1-layer netlist matches 100%
+  const jmpTotal = netData.jumperNets.length;
+  const jmpCols = Math.max(4, Math.ceil(jmpTotal / 24));
+  const jmpRows = Math.max(1, Math.ceil(jmpTotal / jmpCols));
+  const jmpZoneX1 = 825.5;
+  const jmpColPitch = 53.34;
+  const jmpRowPitch = 20.32;
+  const jmpZoneX2 = Math.max(1155.7, jmpZoneX1 + jmpCols * jmpColPitch + 12.7);
+  netData.jumperNets.forEach(({ jumper: j, pin1Net, pin2Net }, idx) => {
+    const col = Math.floor(idx / jmpRows);
+    const row = idx % jmpRows;
+    const jx = jmpZoneX1 + 26.67 + col * jmpColPitch;
+    const jy = 55.88 + row * jmpRowPitch;
+    const len = Math.hypot(j.x2 - j.x1, j.y2 - j.y1);
+    placeDevice({
+      ref: j.id,
+      value: '0.001',
+      footprint: `Jumper:WireJumper_P${len.toFixed(2)}mm_D0.85mm`,
+      libId: 'LogicBench:Wire_Jumper',
+      sx: jx,
+      sy: jy,
+      pins: { '1': pin1Net, '2': pin2Net },
+      inBom: false,
+      onBoard: true,
+      sim: {
+        libId: 'LogicBench:Wire_Jumper',
+        spiceValue: '0.001',
+        simDevice: 'R',
+        simPins: '1=+ 2=-',
+      },
+    });
+  });
 
   // 3. Draw Clean Graphical Section Frames & Titles
   const zones: Array<{ x1: number; y1: number; x2: number; y2: number; title: string }> = [
@@ -1187,6 +1249,7 @@ ${pinUuids}
     { x1: 307.34, y1: 276.86, x2: 571.5, y2: 546.1, title: 'STAGE 3B — DIRECTION CONTROL, 101/999 BOUNDARY INTERLOCK & 1us PULSE STRETCHERS' },
     { x1: 581.66, y1: 35.56, x2: 812.8, y2: 431.8, title: 'STAGE 4 — 3x 74HC4511 DECODERS, 21x 330R & 3x 5161AS 7-SEGMENT DISPLAYS' },
     { x1: 581.66, y1: 441.96, x2: 812.8, y2: 546.1, title: 'STAGE 5 — 12x 100nF LOCAL IC DECOUPLING CAPACITORS (C9–C20) & NGSPICE GUIDE' },
+    { x1: jmpZoneX1, y1: 35.56, x2: jmpZoneX2, y2: 546.1, title: `STAGE 6 — 1-LAYER TOP WIRE JUMPERS (JMP1–JMP${jmpTotal}, 0.001 OHM SPICE BRIDGES)` },
   ];
 
   const zoneGraphics = zones
@@ -1215,13 +1278,13 @@ ${pinUuids}
   (generator "eeschema")
   (generator_version "8.0")
   (uuid "${ROOT_SCH_UUID}")
-  (paper "A1")
+  (paper "A0")
   (title_block
-    (title "BCD Counter Project (0–100 Discrete 74HC Up/Down Counter)")
-    (date "2026-11-26")
-    (rev "Rev B — Simulation & 3D Edition")
+    (title "BCD Counter Project (0–100 Discrete 74HC Up/Down Counter — 1-Layer B.Cu Edition)")
+    (date "2026-12-06")
+    (rev "Rev C-1L — Single-Layer + Sim")
     (company "Muhammad Mahran (TH-3)")
-    (comment 1 "100% Netlist Parity with logicbench_0_100_3d.kicad_pcb (85 THT Parts)")
+    (comment 1 "100% Netlist Parity with 1-Layer B.Cu PCB (85 THT Parts + ${jmpTotal} Top Wire Jumpers)")
     (comment 2 "Ready for KiCad 8/9 ngspice Simulator: Inspect -> Simulator -> Run")
   )
   (lib_symbols

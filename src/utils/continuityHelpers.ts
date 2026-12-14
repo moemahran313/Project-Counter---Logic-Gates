@@ -1,4 +1,4 @@
-import type { RoutedSegment, RoutedVia, WorldPad } from './pcbBoardData';
+import type { RoutedSegment, RoutedVia, WireJumper, WorldPad } from './pcbBoardData';
 
 export interface TracedNetState {
   netName: string;
@@ -9,17 +9,20 @@ export interface NetContinuityInfo {
   netName: string;
   pads: WorldPad[];
   vias: RoutedVia[];
+  jumpers: WireJumper[];
   fcuCount: number;
   bcuCount: number;
+  jumperCount: number;
   layerSummary: string;
 }
 
 export interface PickedNetFeature {
-  kind: 'pad' | 'via' | 'trace';
+  kind: 'pad' | 'via' | 'jumper' | 'trace';
   netName: string;
   sourcePin?: string;
   pad?: WorldPad;
   via?: RoutedVia;
+  jumper?: WireJumper;
   layer?: 'F.Cu' | 'B.Cu';
 }
 
@@ -37,7 +40,8 @@ function getRefSortRank(ref: string): number {
 export function buildNetContinuityIndex(
   pads: WorldPad[],
   segments: RoutedSegment[],
-  vias: RoutedVia[]
+  vias: RoutedVia[],
+  jumpers: WireJumper[] = []
 ): Map<string, NetContinuityInfo> {
   const padMap = new Map<string, WorldPad[]>();
   for (const pad of pads) {
@@ -61,6 +65,17 @@ export function buildNetContinuityIndex(
     list.push(via);
   }
 
+  const jumperMap = new Map<string, WireJumper[]>();
+  for (const jmp of jumpers) {
+    if (!jmp.netName) continue;
+    let list = jumperMap.get(jmp.netName);
+    if (!list) {
+      list = [];
+      jumperMap.set(jmp.netName, list);
+    }
+    list.push(jmp);
+  }
+
   const segCounts = new Map<string, { fcu: number; bcu: number }>();
   for (const seg of segments) {
     if (!seg.netName) continue;
@@ -76,6 +91,7 @@ export function buildNetContinuityIndex(
   const allNetNames = new Set<string>([
     ...padMap.keys(),
     ...viaMap.keys(),
+    ...jumperMap.keys(),
     ...segCounts.keys(),
   ]);
 
@@ -89,15 +105,19 @@ export function buildNetContinuityIndex(
       return a.pin.localeCompare(b.pin, undefined, { numeric: true });
     });
     const netVias = viaMap.get(netName) ?? [];
+    const netJumpers = jumperMap.get(netName) ?? [];
     const counts = segCounts.get(netName) ?? { fcu: 0, bcu: 0 };
+    const jCount = netJumpers.length;
 
-    let layerSummary = 'F.Cu';
+    let layerSummary = 'B.Cu';
     if (netName === 'GND') {
-      layerSummary = counts.fcu > 0 ? 'F.Cu + B.Cu Pour' : 'B.Cu GND Pour';
-    } else if (counts.fcu > 0 && counts.bcu > 0) {
-      layerSummary = 'F.Cu + B.Cu';
+      layerSummary = jCount > 0 ? `B.Cu GND Pour + ${jCount} JMP` : 'B.Cu GND Pour';
+    } else if (counts.bcu > 0 && jCount > 0) {
+      layerSummary = `B.Cu + ${jCount} JMP`;
     } else if (counts.bcu > 0) {
       layerSummary = 'B.Cu';
+    } else if (jCount > 0) {
+      layerSummary = `${jCount} JMP`;
     } else if (counts.fcu > 0) {
       layerSummary = 'F.Cu';
     } else {
@@ -108,8 +128,10 @@ export function buildNetContinuityIndex(
       netName,
       pads: netPads,
       vias: netVias,
+      jumpers: netJumpers,
       fcuCount: counts.fcu,
       bcuCount: counts.bcu,
+      jumperCount: jCount,
       layerSummary,
     });
   }
@@ -151,7 +173,7 @@ export function pointToSegmentDistMm(
 }
 
 /**
- * Picks the closest THT pin pad, plated via, or copper trace to a millimeter board coordinate.
+ * Picks the closest THT pin pad, jumper pad/wire, plated via, or B.Cu copper trace to a millimeter board coordinate.
  * Pad pitch on DIP/resistors is 2.54mm so a 1.35mm radius guarantees unambiguous single-pin selection.
  */
 export function pickNearestNetFeature(
@@ -160,7 +182,8 @@ export function pickNearestNetFeature(
   pads: WorldPad[],
   vias: RoutedVia[],
   segments: RoutedSegment[],
-  preferredLayer?: 'F.Cu' | 'B.Cu'
+  preferredLayer?: 'F.Cu' | 'B.Cu',
+  jumpers: WireJumper[] = []
 ): PickedNetFeature | null {
   // 1. THT Component Pads (strictly bounded below half of 2.54mm pitch so adjacent DIP pins never collide)
   let bestPad: WorldPad | null = null;
@@ -183,7 +206,29 @@ export function pickNearestNetFeature(
     };
   }
 
-  // 2. Plated Vias
+  // 2. Top Wire Jumper solder pads (1.60mm)
+  let bestJmpPad: WireJumper | null = null;
+  let bestJmpPadDist = Infinity;
+  for (const j of jumpers) {
+    if (!j.netName) continue;
+    const d1 = Math.hypot(j.x1 - mmX, j.y1 - mmY);
+    const d2 = Math.hypot(j.x2 - mmX, j.y2 - mmY);
+    const d = Math.min(d1, d2);
+    if (d <= 1.2 && d < bestJmpPadDist) {
+      bestJmpPadDist = d;
+      bestJmpPad = j;
+    }
+  }
+  if (bestJmpPad) {
+    return {
+      kind: 'jumper',
+      netName: bestJmpPad.netName,
+      sourcePin: bestJmpPad.id,
+      jumper: bestJmpPad,
+    };
+  }
+
+  // 3. Plated Vias (legacy fallback)
   let bestVia: RoutedVia | null = null;
   let bestViaDist = Infinity;
   for (const v of vias) {
@@ -201,7 +246,7 @@ export function pickNearestNetFeature(
     };
   }
 
-  // 3. Routed Copper Traces (prefer visible face first)
+  // 4. Routed Copper Traces & Top Wire Jumper Bridges (prefer visible face first)
   let bestSeg: RoutedSegment | null = null;
   let bestSegScore = Infinity;
   for (const seg of segments) {
@@ -217,6 +262,31 @@ export function pickNearestNetFeature(
       }
     }
   }
+
+  let bestJmpWire: WireJumper | null = null;
+  let bestJmpWireScore = Infinity;
+  for (const j of jumpers) {
+    if (!j.netName) continue;
+    const d = pointToSegmentDistMm(mmX, mmY, j.x1, j.y1, j.x2, j.y2);
+    if (d <= 0.9) {
+      const layerPenalty = preferredLayer === 'B.Cu' ? 0.45 : 0;
+      const score = d + layerPenalty;
+      if (score < bestJmpWireScore) {
+        bestJmpWireScore = score;
+        bestJmpWire = j;
+      }
+    }
+  }
+
+  if (bestJmpWire && (!bestSeg || bestJmpWireScore <= bestSegScore)) {
+    return {
+      kind: 'jumper',
+      netName: bestJmpWire.netName,
+      sourcePin: bestJmpWire.id,
+      jumper: bestJmpWire,
+    };
+  }
+
   if (bestSeg) {
     return {
       kind: 'trace',
