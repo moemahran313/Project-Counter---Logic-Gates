@@ -16,6 +16,7 @@ import type { CircuitState } from '../engine/circuitEngine';
 import type { UiLocale } from '../utils/i18n';
 import {
   DipPinoutGallery,
+  FullBoardAnnotatedDiagram,
   LogicGateSchematicExplorer,
   ModernAcademyEmblemSlot,
   PowerAndPorSchematicDiagram,
@@ -128,6 +129,168 @@ const CHAPTERS: ChapterMeta[] = [
     titleAr: 'فريق العمل والمشاركون في المشروع',
     shortEn: 'Contributors',
     shortAr: 'فريق العمل',
+  },
+  {
+    num: '10',
+    id: 'manual-ch-10',
+    titleEn: 'References, Journals & Project Blueprints',
+    titleAr: 'المراجع والمجلات العلمية ومخططات التصميم',
+    shortEn: 'References',
+    shortAr: 'المراجع والمخططات',
+  },
+];
+
+interface ReferenceEntry {
+  code: string;
+  titleEn: string;
+  titleAr: string;
+  sourceEn: string;
+  sourceAr: string;
+  noteEn: string;
+  noteAr: string;
+}
+
+const REFERENCE_DATASHEETS: ReferenceEntry[] = [
+  {
+    code: 'DS-01',
+    titleEn: 'SN74HC192 / 74HC192N — Presettable Synchronous BCD Up/Down Counter',
+    titleAr: 'ورقة مواصفات شريحة العدّاد العشري المتزامن 74HC192N',
+    sourceEn: 'Texas Instruments / Nexperia Semiconductor Datasheet (Rev. D)',
+    sourceAr: 'الشركة المصنعة: Texas Instruments / Nexperia',
+    noteEn: 'Defines idle-HIGH dual-clock requirement (CPU/CPD), synchronous /TCU & /TCD carry/borrow timing, MR priority over /PL, and t_pd ≈ 18 ns.',
+    noteAr: 'تحدد شرط بقاء خط الساعة غير النشط عند +5 V (Idle-HIGH)، وزمن الانتشار (~18 ns)، وأولوية التصفير MR على التحميل المتوازي /PL.',
+  },
+  {
+    code: 'DS-02',
+    titleEn: 'CD4511BE / 74HC4511N — BCD-to-7-Segment Latch/Decoder/Driver',
+    titleAr: 'ورقة مواصفات مفكك الشاشات 74HC4511N / CD4511BE',
+    sourceEn: 'Texas Instruments CMOS Integrated Circuits Data Book',
+    sourceAr: 'كتيّب بيانات دوائر CMOS من Texas Instruments',
+    noteEn: 'Documents active-HIGH segment sourcing (±25 mA/pin), transparent latch control (LE = GND, /LT = /BI = VCC), and Common-Cathode LED matching.',
+    noteAr: 'توضح مخارج الدفع الموجبة (+5 V) لشاشات الكاثود المشترك (5161AS/5611AS) وإعدادات التشغيل الشفاف (LE=GND).',
+  },
+  {
+    code: 'DS-03',
+    titleEn: 'NE555P / LM555 — Precision Astable Timer',
+    titleAr: 'ورقة مواصفات مؤقت النبضات NE555P',
+    sourceEn: 'Texas Instruments SLFS022 / Signetics Application Note AN170',
+    sourceAr: 'مرجع Texas Instruments SLFS022 ومذكرة Signetics AN170',
+    noteEn: 'Provides astable charge/discharge timing formulas (t_H, t_L, f_clk, D) and Pin 5 (CONT) 10 nF bypass stabilization.',
+    noteAr: 'توفّر معادلات تردد المذبذب وزمن الشحن والتفريغ مع تثبيت جهد المرجع على الطرف 5 عبر C4.',
+  },
+  {
+    code: 'DS-04',
+    titleEn: '74HC14N, 74HC157N, 74HC08N, 74HC04N, 74HC32N — High-Speed CMOS Logic',
+    titleAr: 'مواصفات بوابات المنطق 74HC (شميت والموزع والبوابات المنطقية)',
+    sourceEn: 'Nexperia / Texas Instruments 74HC Family Specifications',
+    sourceAr: 'أوراق مواصفات عائلة 74HC من Nexperia وTI',
+    noteEn: 'Specifies 74HC14N hysteresis window (ΔV_hyst ≈ 1.55 V), 74HC157N clock select switching, and noise margin limits at VCC = 5.00 V.',
+    noteAr: 'تحدد نافذة الهسترة في عاكس شميت (1.55 V) وهسترة إزالة الارتداد وهوامش جهد التغذية 5 فولت.',
+  },
+  {
+    code: 'DS-05',
+    titleEn: '1N5819 (Schottky), 1N4148 (Fast Diode) & 5161AS / 5611AS 7-Segment LED',
+    titleAr: 'مواصفات دايودات 1N5819 و1N4148 وشاشات الكاثود المشترك 5161AS/5611AS',
+    sourceEn: 'Vishay / Diodes Inc. & Kingbright Optoelectronics Pinout Standards',
+    sourceAr: 'معايير Vishay وشركات الإضاءة لشاشات 10 أطراف',
+    noteEn: 'Defines 1N5819 low V_f ≈ 0.35 V crowbar clamping, 1N4148 < 4 ns recovery for pulse stretchers, and Pins 3 & 8 Common-Cathode GND pinout (vs. 5011BS Common-Anode).',
+    noteAr: 'توثّق هبوط جهد شوتكي (0.35 V) وزمن تعافي 1N4148 (< 4 ns)، وتوزيع أطراف الشاشة ذات القطب السالب المشترك (الأطراف 3 و8 للأرضي).',
+  },
+];
+
+const REFERENCE_JOURNALS: ReferenceEntry[] = [
+  {
+    code: 'LIT-01',
+    titleEn: 'TI Application Report SCBA004 — "Implications of Slow or Floating CMOS Inputs"',
+    titleAr: 'تقرير Texas Instruments SCBA004 — مخاطر ترك مداخل CMOS بطيئة أو عائمة',
+    sourceEn: 'Texas Instruments Semiconductor Group · Application Engineering Note',
+    sourceAr: 'تقرير تطبيقات هندسي معتمد · مجموعة Texas Instruments',
+    noteEn: 'Explains shoot-through MOSFET conduction when inputs dwell near VCC/2, motivating both U2A Schmitt conditioning and grounding every spare gate pin on U2, U3, U8, and U9.',
+    noteAr: 'يفسّر ظاهرة السحب الخطي للتيار عند ترك المداخل عائمة أو بطيئة، وهو الأساس العملي لتأريض كل الأطراف الفائضة واستخدام 74HC14N.',
+  },
+  {
+    code: 'LIT-02',
+    titleEn: 'Horowitz, P. & Hill, W. — "The Art of Electronics" (3rd Ed.)',
+    titleAr: 'كتاب «فن الإلكترونيات» (الطبعة الثالثة) — هورويتز وهيل',
+    sourceEn: 'Cambridge University Press · Ch. 9 (Power/Crowbar) & Ch. 10 (Digital CMOS)',
+    sourceAr: 'مطبعة جامعة كامبريدج · فصول الحماية وعزل التغذية والمنطق الرقمي',
+    noteEn: 'Reference authority for PPTC + shunt crowbar reverse protection, local 100 nF ceramic decoupling against trace inductance (L·di/dt), and static display power budgeting.',
+    noteAr: 'المرجع الرئيسي لتصميم حماية عكس القطبية بدون هبوط جهد، والعزل الموضعي بـ 100 nF أمام محاثة مسارات النحاس.',
+  },
+  {
+    code: 'LIT-03',
+    titleEn: 'Mano, M. M. & Ciletti, M. D. — "Digital Design" (6th Ed.)',
+    titleAr: 'كتاب «التصميم الرقمي» (الطبعة السادسة) — موريس مانو وتشيلتي',
+    sourceEn: 'Pearson Education · Cascaded BCD Counters & Combinational Limit Logic',
+    sourceAr: 'دار Pearson · تصميم العدّادات العشرية المتسلسلة والمنطق التوافقي',
+    noteEn: 'Theoretical foundation for synchronous decade cascading (/TCU & /TCD), MOD-101 state encoding (000–100), and eliminating self-clearing asynchronous race hazards.',
+    noteAr: 'الأساس النظري لربط العدّادات العشرية المتزامنة وتصميم منطق الحدود 000–100 ومنع سباق التصفير الذاتي.',
+  },
+  {
+    code: 'LIT-04',
+    titleEn: 'Ganssle, J. G. — "A Guide to Debouncing" (Switch Bounce & RC Conditioning)',
+    titleAr: 'دراسة جاك جانسل — دليل إزالة ارتداد المفاتيح الميكانيكية',
+    sourceEn: 'Embedded Systems Engineering Monograph · The Ganssle Group',
+    sourceAr: 'بحث هندسي محكّم في خصائص ارتداد الملامسات الميكانيكية',
+    noteEn: 'Bench oscilloscope studies confirming 5–15 ms tactile bounce durations and validating asymmetric RC filtering (R4/R32/C5) paired with Schmitt hysteresis.',
+    noteAr: 'دراسات معملية لقياس مدة ارتداد الأزرار (5–15 ms) وحساب ثوابت دوائر RC غير المتماثلة مع بوابات شميت.',
+  },
+  {
+    code: 'LIT-05',
+    titleEn: 'IEEE Std 91/91A & IPC-2221 / IPC-2152 Printed Board Design Standards',
+    titleAr: 'معايير معهد IEEE 91 للرموز المنطقية ومعايير IPC-2221 / IPC-2152 لتصميم اللوحات',
+    sourceEn: 'IEEE Standards Association & IPC International',
+    sourceAr: 'معهد مهندسي الكهرباء والإلكترونيات (IEEE) ومنظمة IPC',
+    noteEn: 'Governs IEEE standard gate schematic notation across Chapter 03–04 diagrams and 1 oz/ft² bottom-copper trace width rules (≥ 0.60 mm signal, 1.00 mm power) for reliable non-PTH etching.',
+    noteAr: 'تُعتمد في رسم الرموز المنطقية المعيارية، وتحديد عروض مسارات النحاس الآمنة (≥ 0.60 مم) ومسافات العزل للتصنيع المحلي أحادي الطبقة.',
+  },
+  {
+    code: 'LIT-06',
+    titleEn: 'Roux, S., Morancho, F. et al. (IUT A Paul Sabatier · GEII) — "Électronique : tout le cours en fiches"',
+    titleAr: 'مرجع معهد IUT A Paul Sabatier (قسم GEII) — «الإلكترونيات: المنهج الكامل في بطاقات موجزة»',
+    sourceEn: 'Dunod / Département Génie Électrique et Informatique Industrielle (GEII), IUT A Paul Sabatier (via Scribd)',
+    sourceAr: 'دار Dunod وقسم الهندسة الكهربائية والمعلوماتية الصناعية (GEII)، معهد IUT A Paul Sabatier (متاح على Scribd)',
+    noteEn: 'Section 3 ("Le décodeur BCD – 7 segments") defines standard 4-bit BCD encoding (0000 to 1001 for decimal digits 0–9) and the combinational logic decoding stage required to drive 7-segment LED displays.',
+    noteAr: 'يحدّد القسم الثالث (Le décodeur BCD – 7 segments) ترميز BCD رباعي البت (0000 إلى 1001 للأرقام العشرية 0–9) ومرحلة فك التشفير المنطقي التوافقي اللازمة لتشغيل شاشات السبع مقاطع.',
+  },
+];
+
+const REFERENCE_BLUEPRINTS: ReferenceEntry[] = [
+  {
+    code: 'CAD-01',
+    titleEn: 'logicbench_0_100_3d.kicad_sch — Master Multi-Stage Electrical Schematic (A0)',
+    titleAr: 'مخطط الدائرة الكهربائية الكامل (KiCad 8/9 Schematic)',
+    sourceEn: 'Project Export Bundle · Stages 1–6 (Power, Clock Mux, Counters, Interlock, Drivers, Top Jumpers)',
+    sourceAr: 'ملف التصدير الهندسي · المراحل 1–6 شاملةً التوصيلات العلوية',
+    noteEn: 'Contains every net node, pin number, IC power pin decoupling pair (C9–C20), unused gate tie-off, and explicit top-wire jumper connection.',
+    noteAr: 'يضم جميع أسماء الشبكات وأرقام الأطراف ومكثفات العزل وربط الأطراف الفائضة والوصلات العلوية.',
+  },
+  {
+    code: 'CAD-02',
+    titleEn: 'logicbench_0_100_3d.kicad_pcb — 180 × 125 mm 1-Layer Bottom-Copper PCB Blueprint',
+    titleAr: 'مخطط لوحة الدوائر المطبوعة أحادية الطبقة (180 × 125 مم)',
+    sourceEn: 'KiCad 8/9 Board Layout (logicbench_0_100_3d.kicad_pro DRC Rules)',
+    sourceAr: 'تصميم المسارات النحاسية السفلية بدون ثقوب مطلية (B.Cu Only)',
+    noteEn: '100% routed single-layer B.Cu copper layout (0 F.Cu tracks, 0 vias, ≥ 0.60 mm trace widths, full B.Cu GND copper zone, and 112 top wire jumpers) ready for local chemical etching or CNC.',
+    noteAr: 'مسارات نحاس سفلية بالكامل (صفر ثقوب مطلية، عروض ≥ 0.60 مم، مستوى أرضي سفلي، و112 وصلة سلك علوية) جاهزة للتصنيع المحلي.',
+  },
+  {
+    code: 'CAD-03',
+    titleEn: 'logicbench_0_100_bom_jlcpcb.csv & logicbench_0_100_cpl.csv — Manufacturing Tables',
+    titleAr: 'جداول الإنتاج ومواقع التركيب (85 قطعة THT)',
+    sourceEn: 'Netlist-Verified Assembly & Centroid Coordinates',
+    sourceAr: 'ملفات BOM وCPL المتطابقة كلياً مع المخطط واللوحة',
+    noteEn: 'Exact component values, DIP footprints, orientations, and XY coordinates for all 12 DIP ICs, 3 displays, 35 axial resistors, and 20 capacitors.',
+    noteAr: 'القيم الدقيقة والقياسات واتجاهات التركيب وإحداثيات كل قطعة من المكونات الـ 85 على اللوحة.',
+  },
+  {
+    code: 'CAD-04',
+    titleEn: 'Gerber / Excellon Fabrication Package & Gate-Accurate Timing Verification Engine',
+    titleAr: 'ملفات التصنيع (Gerber / Drill) ونموذج المحاكاة الزمنية',
+    sourceEn: 'B.Cu + B.Mask + F.SilkS + Edge.Cuts + Interactive Logic Probe / 2D-3D Inspector',
+    sourceAr: 'حزمة الطباعة والحفر بالإضافة لمحاكي البوابات المنطقية المباشر',
+    noteEn: 'Used to validate propagation behavior, pulse stretching (1.0 µs), 101/999 rollover interlocks, and copper net continuity across all pins before physical soldering.',
+    noteAr: 'تُستخدم لمراجعة التحقق من التوصيل الكهربائي وسلوك التمديد (1.0 µs) وحالات الالتفاف قبل التجميع النهائي.',
   },
 ];
 
@@ -1921,7 +2084,7 @@ export const ProjectManualView: React.FC<ProjectManualViewProps> = ({
             </div>
 
             <span className="text-xs font-mono text-slate-500 dark:text-slate-400">
-              {isPureAr ? '9 فصول هندسية · دوائر رقمية منفصلة' : '9 sections · Discrete 74HC CMOS reference'}
+              {isPureAr ? '10 فصول هندسية · دوائر رقمية منفصلة' : '10 sections · Discrete 74HC CMOS reference'}
             </span>
           </div>
         )}
@@ -1932,7 +2095,7 @@ export const ProjectManualView: React.FC<ProjectManualViewProps> = ({
         <section className="hidden print:block print-avoid-break pb-4 border-b border-slate-300">
           <div className="flex items-baseline justify-between mb-2">
             <h2 className="text-xs font-mono font-bold text-slate-900">
-              {isPureAr ? 'فهرس الأقسام الهندسية (الفصول 01–09)' : 'Table of Contents — Engineering Sections (Chapters 01–09)'}
+              {isPureAr ? 'فهرس الأقسام الهندسية (الفصول 01–10)' : 'Table of Contents — Engineering Sections (Chapters 01–10)'}
             </h2>
             <span dir="ltr" className="text-[9px] font-mono text-slate-600">
               {showEn && showAr ? 'Bilingual Archival Edition (EN / AR)' : isPureAr ? 'النسخة العربية الكاملة' : 'English Archival Edition'}
@@ -1982,6 +2145,15 @@ export const ProjectManualView: React.FC<ProjectManualViewProps> = ({
             </p>
           )}
         </div>
+
+        {/* Fig. 1.0: Whole-Board Black & White Annotated Blueprint (Beginning of Manual) */}
+        <FullBoardAnnotatedDiagram
+          onSpotlightRefs={onSpotlightRefs}
+          showEn={showEn}
+          showAr={showAr}
+          isPureAr={isPureAr}
+          compact={isDocked}
+        />
 
         {/* Step-by-Step Signal Journey (Plain-Language Walkthrough) */}
         <div className="flex flex-col gap-2.5">
@@ -3417,7 +3589,7 @@ export const ProjectManualView: React.FC<ProjectManualViewProps> = ({
       </section>
 
       {/* ==================== CHAPTER 09: PROJECT CONTRIBUTORS ==================== */}
-      <section id={CHAPTERS[8].id} className="scroll-mt-24 flex flex-col gap-5 pb-12">
+      <section id={CHAPTERS[8].id} className="scroll-mt-24 flex flex-col gap-5">
         <ChapterHeader
           chapter={CHAPTERS[8]}
           showEn={showEn}
@@ -3480,6 +3652,141 @@ export const ProjectManualView: React.FC<ProjectManualViewProps> = ({
             </tbody>
           </table>
         </div>
+      </section>
+
+      {/* ==================== CHAPTER 10: REFERENCES, JOURNALS & BLUEPRINTS ==================== */}
+      <section id={CHAPTERS[9].id} className="scroll-mt-24 flex flex-col gap-6 pb-12">
+        <ChapterHeader
+          chapter={CHAPTERS[9]}
+          showEn={showEn}
+          showAr={showAr}
+          isPureAr={isPureAr}
+          compact={isDocked}
+        />
+
+        <div className="flex flex-col gap-2">
+          {showEn && (
+            <p dir="ltr" className="text-sm text-slate-700 dark:text-slate-300 print-muted leading-relaxed">
+              Primary semiconductor datasheets, peer-reviewed engineering textbooks, application notes, industry standards, and CAD hardware blueprints used to design, route, verify, and document the 0/100 BCD Counter.
+            </p>
+          )}
+          {showAr && (
+            <p dir="rtl" className="text-sm text-slate-700 dark:text-slate-300 print-muted font-arabic leading-relaxed">
+              أوراق البيانات الرسمية للشرائح الإلكترونية، والكتب والمجلات والتقارير الهندسية المعتمدة، وملفات المخططات واللوحة المطبوعة المستخدمة في البحث والتصميم والتحقق العملي للمشروع.
+            </p>
+          )}
+        </div>
+
+        {(
+          [
+            {
+              key: 'datasheets',
+              headingEn: '10.1 Semiconductor & Optoelectronic Datasheets',
+              headingAr: '10.1 أوراق البيانات الرسمية للشرائح والمكونات (Datasheets)',
+              items: REFERENCE_DATASHEETS,
+            },
+            {
+              key: 'journals',
+              headingEn: '10.2 Technical Journals, Application Reports & Textbooks',
+              headingAr: '10.2 المجلات الهندسية وتقارير التطبيقات والمراجع الأكاديمية',
+              items: REFERENCE_JOURNALS,
+            },
+            {
+              key: 'blueprints',
+              headingEn: '10.3 Project Schematic, 1-Layer PCB & Simulation Blueprints',
+              headingAr: '10.3 مخططات الدائرة واللوحة المطبوعة وملفات المحاكاة',
+              items: REFERENCE_BLUEPRINTS,
+            },
+          ] as Array<{
+            key: string;
+            headingEn: string;
+            headingAr: string;
+            items: ReferenceEntry[];
+          }>
+        ).map((group) => (
+          <div key={group.key} className="flex flex-col gap-2.5">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <div className="flex flex-col gap-0.5">
+                {showEn && (
+                  <h3 dir="ltr" className="text-[13px] font-mono font-semibold text-amber-800 dark:text-amber-300 print-ink">
+                    {group.headingEn}
+                  </h3>
+                )}
+                {showAr && (
+                  <h3 dir="rtl" className="text-xs font-semibold text-amber-800 dark:text-amber-300 print-ink font-arabic">
+                    {group.headingAr}
+                  </h3>
+                )}
+              </div>
+
+              {group.key === 'blueprints' && (
+                <button
+                  type="button"
+                  onClick={() => onLaunchScenario('open_kicad')}
+                  className="no-print inline-flex items-center gap-1.5 text-xs font-medium text-amber-700 dark:text-amber-400 hover:underline cursor-pointer whitespace-nowrap"
+                >
+                  <span>{isPureAr ? 'فتح حزمة المخططات وKiCad' : 'Open KiCad & Blueprints'}</span>
+                  <ArrowRight className={`w-3 h-3 ${isPureAr ? 'rotate-180' : ''}`} />
+                </button>
+              )}
+            </div>
+
+            <div className="divide-y divide-slate-200 dark:divide-slate-800/80 border-y border-slate-200 dark:border-slate-800/80">
+              {group.items.map((ref) => (
+                <div key={ref.code} className="py-3 flex flex-col gap-1.5 print-avoid-break">
+                  <div className="flex flex-wrap items-baseline justify-between gap-2">
+                    <div className="flex items-baseline gap-2.5 min-w-0 flex-1">
+                      <span className="font-mono text-[11px] font-semibold text-amber-700 dark:text-amber-400 tabular-nums shrink-0">
+                        [{ref.code}]
+                      </span>
+                      <div className="flex flex-col gap-0.5 min-w-0">
+                        {showEn && (
+                          <h4 dir="ltr" className="text-xs sm:text-[13.5px] font-semibold text-slate-900 dark:text-slate-100 print-ink">
+                            {ref.titleEn}
+                          </h4>
+                        )}
+                        {showAr && (
+                          <h4
+                            dir="rtl"
+                            className={`text-xs sm:text-[13.5px] font-semibold font-arabic ${
+                              showEn ? 'text-slate-700 dark:text-slate-300 print-muted' : 'text-slate-900 dark:text-slate-100 print-ink'
+                            }`}
+                          >
+                            {ref.titleAr}
+                          </h4>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-col gap-0.5 text-[11px]">
+                    {showEn && (
+                      <div dir="ltr" className="font-mono text-slate-500 dark:text-slate-400 print-muted">
+                        {ref.sourceEn}
+                      </div>
+                    )}
+                    {showAr && (
+                      <div dir="rtl" className="font-arabic text-slate-500 dark:text-slate-400 print-muted">
+                        {ref.sourceAr}
+                      </div>
+                    )}
+                  </div>
+
+                  {showEn && (
+                    <p dir="ltr" className="text-xs text-slate-600 dark:text-slate-400 print-muted leading-relaxed">
+                      {ref.noteEn}
+                    </p>
+                  )}
+                  {showAr && (
+                    <p dir="rtl" className="text-xs text-slate-600 dark:text-slate-400 print-muted font-arabic leading-relaxed">
+                      {ref.noteAr}
+                    </p>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        ))}
       </section>
     </article>
   );
@@ -3602,7 +3909,7 @@ export const ProjectManualView: React.FC<ProjectManualViewProps> = ({
               />
             </div>
             <div className="text-[11px] text-slate-500">
-              {isPureAr ? '9 فصول · المواصفات الهندسية' : '9 chapters · Rev 1.0'}
+              {isPureAr ? '10 فصول · المواصفات الهندسية' : '10 chapters · Rev 1.0'}
             </div>
           </div>
 

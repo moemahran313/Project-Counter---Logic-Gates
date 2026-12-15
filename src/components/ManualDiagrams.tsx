@@ -1,6 +1,14 @@
 import React, { useMemo, useState } from 'react';
 import { ArrowRight, Crosshair } from 'lucide-react';
 import { type CircuitState, toBcdBits } from '../engine/circuitEngine';
+import {
+  BOARD_H_MM,
+  BOARD_W_MM,
+  MOUNTING_HOLES,
+  buildPlacedComponents,
+  getLocalPads,
+  routePcbGeometry,
+} from '../utils/pcbBoardData';
 
 interface EmblemSlotProps {
   isPureAr: boolean;
@@ -3803,6 +3811,930 @@ export const PowerAndPorSchematicDiagram: React.FC<PowerAndPorSchematicDiagramPr
         {isPureAr && (
           <span dir="rtl" className="font-arabic">
             شكل 2.1 — المخطط التفاعلي لمدخل 5.00V وحماية عكس القطبية D3 ومسار تصفير التشغيل (R5/R33/C6 ← U2B ← U9A).
+          </span>
+        )}
+      </figcaption>
+    </figure>
+  );
+};
+
+// ==================== FIG 1.0: FULL-BOARD BLACK & WHITE ANNOTATED BLUEPRINT ====================
+interface BoardPartSummary {
+  id: string;
+  badge: string;
+  group: 'clock' | 'ic' | 'board';
+  nameEn: string;
+  nameAr: string;
+  roleEn: string;
+  roleAr: string;
+  refs: string[];
+  /** Board region box in mm [x, y, w, h] */
+  boxMm: [number, number, number, number];
+  /** Optional perimeter callout anchor [xMm, yMm] & elbow/text point in mm */
+  callout?: {
+    side: 'top' | 'bottom' | 'left' | 'right';
+    anchorMm: [number, number];
+    labelPosMm: [number, number];
+  };
+}
+
+const FULL_BOARD_PARTS: BoardPartSummary[] = [
+  {
+    id: 'clock_block',
+    badge: 'CLK',
+    group: 'clock',
+    nameEn: 'Clock Generator Block (U1 NE555P + RV1, R2, R3, C3, C4, LED3)',
+    nameAr: 'وحدة مولّد النبضات (U1 NE555P مع RV1 وR2 وR3 وC3 وC4 وLED3)',
+    roleEn: 'Generates the adjustable 0.46–9.7 Hz automatic square-wave beat; U1 + its RC network and indicator are grouped as one clock stage.',
+    roleAr: 'تولّد نبضات الساعة التلقائية القابلة للضبط (0.46–9.7 Hz)؛ حيث تُجمع شريحة U1 مع مقاوماتها ومكثفاتها في وحدة ساعة واحدة.',
+    refs: ['U1', 'RV1', 'R2', 'R3', 'C3', 'C4', 'R7', 'LED3'],
+    boxMm: [11, 39, 41, 23],
+    callout: { side: 'left', anchorMm: [11, 49], labelPosMm: [-4, 49] },
+  },
+  {
+    id: 'ic_u2',
+    badge: 'U2',
+    group: 'ic',
+    nameEn: 'U2 · 74HC14N (Hex Schmitt Inverter)',
+    nameAr: 'U2 · 74HC14N (عاكس شميت سداسي)',
+    roleEn: 'Squares noisy pushbutton edges (BTN_CLK, BTN_RST) with 1.55 V hysteresis and shapes the 1.0 µs MR/PL pulse stretchers.',
+    roleAr: 'ينقّي نبضات الأزرار بفجوة هسترة 1.55 V ويشكّل نبضات التصفير والتحميل الممددة (1.0 µs).',
+    refs: ['U2'],
+    boxMm: [50, 70, 21, 12],
+  },
+  {
+    id: 'ic_u3',
+    badge: 'U3',
+    group: 'ic',
+    nameEn: 'U3 · 74HC157N (Quad 2:1 Clock Mux)',
+    nameAr: 'U3 · 74HC157N (موزّع الساعة الرباعي)',
+    roleEn: 'Selects between NE555P automatic clock (CLK_AUTO) and debounced BTN_CLK (CLK_MANUAL) using switch SW2.',
+    roleAr: 'يختار مصدر نبضة العدّ إما التلقائي (CLK_AUTO) أو اليدوي (CLK_MANUAL) حسب وضع المفتاح SW2.',
+    refs: ['U3'],
+    boxMm: [53, 42, 23, 12],
+  },
+  {
+    id: 'ic_u4',
+    badge: 'U4',
+    group: 'ic',
+    nameEn: 'U4 · 74HC192N (Units Decade Counter)',
+    nameAr: 'U4 · 74HC192N (عدّاد الآحاد 0–9)',
+    roleEn: 'Counts 0–9 UP/DOWN on CPU_IN/CPD_IN and sends carry (/TCU) or borrow (/TCD) pulses into Tens counter U5.',
+    roleAr: 'يعدّ خانة الآحاد (0–9) صعوداً وهبوطاً ويرسل نبضات الحمل والاستلاف إلى عدّاد العشرات U5.',
+    refs: ['U4'],
+    boxMm: [144, 79, 23, 12],
+  },
+  {
+    id: 'ic_u5',
+    badge: 'U5',
+    group: 'ic',
+    nameEn: 'U5 · 74HC192N (Tens Decade Counter)',
+    nameAr: 'U5 · 74HC192N (عدّاد العشرات 0–9)',
+    roleEn: 'Counts tens digits (0–9) synchronously from U4 and cascades /TCU or /TCD pulses forward to Hundreds counter U6.',
+    roleAr: 'يعدّ خانة العشرات (0–9) بالتزامن مع U4 ويمرر نبضة الانتقال إلى عدّاد المئات U6.',
+    refs: ['U5'],
+    boxMm: [116, 79, 23, 12],
+  },
+  {
+    id: 'ic_u6',
+    badge: 'U6',
+    group: 'ic',
+    nameEn: 'U6 · 74HC192N (Hundreds Decade Counter)',
+    nameAr: 'U6 · 74HC192N (عدّاد المئات 0/1)',
+    roleEn: 'Tracks hundreds digit (0 or 1, plus transient 9) with parallel preset pins hardwired to load "1" when wrapping below 000.',
+    roleAr: 'يسجّل خانة المئات مع تثبيت مداخله المتوازية على القيمة 1 لتحميل 100 عند النزول تحت الصفر.',
+    refs: ['U6'],
+    boxMm: [88, 79, 23, 12],
+  },
+  {
+    id: 'ic_u7',
+    badge: 'U7',
+    group: 'ic',
+    nameEn: 'U7 · 74HC08N (Quad 2-Input AND)',
+    nameAr: 'U7 · 74HC08N (بوابات AND رباعية)',
+    roleEn: 'Gates CLK_MAIN to UP/DOWN paths and combines H_Q0·/H_Q3·U_Q0 to detect the 101 rollover trigger (OVER_100).',
+    roleAr: 'يوجّه نبضة الساعة لاتجاه العدّ، ويكتشف حالة تجاوز المئة 101 عبر الشرط H_Q0·/H_Q3·U_Q0.',
+    refs: ['U7'],
+    boxMm: [120, 104, 21, 12],
+    callout: { side: 'bottom', anchorMm: [130, 116], labelPosMm: [126, 132] },
+  },
+  {
+    id: 'ic_u8',
+    badge: 'U8',
+    group: 'ic',
+    nameEn: 'U8 · 74HC04N (Hex Inverter)',
+    nameAr: 'U8 · 74HC04N (عاكس منطقي سداسي)',
+    roleEn: 'Inverts direction/clock lines to keep inactive CPU_IN/CPD_IN idle-HIGH and generates /H_Q3 lockout during 999.',
+    roleAr: 'يُبقي مدخل الساعة غير النشط مرتفعاً (+5 V) ويولّد إشارة الحماية /H_Q3 لمنع التصفير عند 999.',
+    refs: ['U8'],
+    boxMm: [93, 104, 21, 12],
+    callout: { side: 'bottom', anchorMm: [103, 116], labelPosMm: [94, 132] },
+  },
+  {
+    id: 'ic_u9',
+    badge: 'U9',
+    group: 'ic',
+    nameEn: 'U9 · 74HC32N (Quad 2-Input OR)',
+    nameAr: 'U9 · 74HC32N (بوابات OR رباعية)',
+    roleEn: 'Safely merges Power-On Reset, manual BTN_RST, and automatic 101 rollover into the global MR_ALL reset line.',
+    roleAr: 'يدمج تصفير بدء التشغيل مع زر التصفير اليدوي وإشارة 101 على خط التصفير العام MR_ALL دون تعارض.',
+    refs: ['U9'],
+    boxMm: [147, 104, 21, 12],
+    callout: { side: 'bottom', anchorMm: [157, 116], labelPosMm: [158, 132] },
+  },
+  {
+    id: 'ic_u10',
+    badge: 'U10',
+    group: 'ic',
+    nameEn: 'U10 · 74HC4511N (Units BCD Decoder)',
+    nameAr: 'U10 · 74HC4511N (مفكك شاشة الآحاد)',
+    roleEn: 'Converts U4 BCD bits (U_Q0–U_Q3) into active-HIGH 7-segment drive outputs for Units display DS3.',
+    roleAr: 'يحوّل إشارات الآحاد الثنائية من U4 إلى مخارج موجبة لتشغيل شاشة الآحاد DS3.',
+    refs: ['U10'],
+    boxMm: [144, 57, 23, 12],
+  },
+  {
+    id: 'ic_u11',
+    badge: 'U11',
+    group: 'ic',
+    nameEn: 'U11 · 74HC4511N (Tens BCD Decoder)',
+    nameAr: 'U11 · 74HC4511N (مفكك شاشة العشرات)',
+    roleEn: 'Converts U5 BCD bits (T_Q0–T_Q3) into active-HIGH 7-segment drive outputs for Tens display DS2.',
+    roleAr: 'يحوّل إشارات العشرات الثنائية من U5 إلى مخارج موجبة لتشغيل شاشة العشرات DS2.',
+    refs: ['U11'],
+    boxMm: [116, 57, 23, 12],
+  },
+  {
+    id: 'ic_u12',
+    badge: 'U12',
+    group: 'ic',
+    nameEn: 'U12 · 74HC4511N (Hundreds BCD Decoder)',
+    nameAr: 'U12 · 74HC4511N (مفكك شاشة المئات)',
+    roleEn: 'Converts U6 BCD bits (H_Q0–H_Q3) into active-HIGH 7-segment drive outputs for Hundreds display DS1.',
+    roleAr: 'يحوّل إشارات المئات الثنائية من U6 إلى مخارج موجبة لتشغيل شاشة المئات DS1.',
+    refs: ['U12'],
+    boxMm: [88, 57, 23, 12],
+  },
+  {
+    id: 'pwr_rail',
+    badge: 'PWR',
+    group: 'board',
+    nameEn: '5.00V Power Entry & Protection (J1, F1, SW1, D3, C1, R1, LED1)',
+    nameAr: 'دائرة التغذية والحماية (J1, F1, SW1, D3, C1, R1, LED1)',
+    roleEn: '5V DC jack, 500 mA self-resetting fuse, master switch, reverse-polarity crowbar diode D3, bulk storage C1, and power LED.',
+    roleAr: 'مقبس 5 فولت وفيوز حراري 500 mA ومفتاح تشغيل ودايود حماية عكس القطبية D3 ومكثف C1 ومؤشر الطاقة.',
+    refs: ['J1', 'F1', 'SW1', 'D3', 'C1', 'R1', 'LED1'],
+    boxMm: [11, 13, 52, 20],
+    callout: { side: 'top', anchorMm: [37, 13], labelPosMm: [37, -7] },
+  },
+  {
+    id: 'dsp_bank',
+    badge: 'DSP',
+    group: 'board',
+    nameEn: 'Three 5161AS Common-Cathode 7-Segment Displays (DS1, DS2, DS3)',
+    nameAr: 'شاشات السبع مقاطع كاثود مشترك (DS1, DS2, DS3)',
+    roleEn: 'Displays Hundreds (DS1), Tens (DS2), and Units (DS3) digits continuously (Pins 3 & 8 hard-tied to GND).',
+    roleAr: 'تعرض خانات المئات والعشرات والآحاد بإضاءة مستمرة بدون وميض (الأطراف 3 و8 متصلة بالأرضي).',
+    refs: ['DS1', 'DS2', 'DS3'],
+    boxMm: [88, 12, 77, 20],
+    callout: { side: 'top', anchorMm: [127, 12], labelPosMm: [127, -7] },
+  },
+  {
+    id: 'res_array',
+    badge: 'RES',
+    group: 'board',
+    nameEn: '21× 330 Ω Current-Limiting Resistor Array (R9–R29)',
+    nameAr: 'مصفوفة مقاومات تحديد التيار (21 × 330 Ω · R9–R29)',
+    roleEn: 'Limits each segment to ~8.8 mA for uniform digit brightness and safe 74HC4511N output sourcing.',
+    roleAr: 'تحدد تيار كل مقطع بنحو 8.8 mA لتساوي سطوع الأرقام وحماية مخارج شرائح العرض.',
+    refs: ['R9', 'R10', 'R16', 'R23'],
+    boxMm: [85, 35, 84, 16],
+    callout: { side: 'right', anchorMm: [169, 43], labelPosMm: [185, 34] },
+  },
+  {
+    id: 'stretch_net',
+    badge: 'STR',
+    group: 'board',
+    nameEn: '1.0 µs Boundary Pulse Stretchers (D1, D2, R30, R31, C7, C8)',
+    nameAr: 'مُطيلات نبضة الحدود 1.0 µs (D1, D2, R30, R31, C7, C8)',
+    roleEn: 'Steering diodes + 1 kΩ / 1 nF RC hold rollover (101→000) and underflow (999→100) strobes long enough for all 3 ICs.',
+    roleAr: 'دايودات ومكثفات تمدد نبضة الالتفاف لمدة 1.0 µs لضمان استجابة الشرائح الثلاث دون سباق زمني.',
+    refs: ['D1', 'D2', 'R30', 'R31', 'C7', 'C8'],
+    boxMm: [166, 58, 12, 43],
+    callout: { side: 'right', anchorMm: [178, 79], labelPosMm: [185, 79] },
+  },
+  {
+    id: 'btn_inputs',
+    badge: 'BTN',
+    group: 'board',
+    nameEn: 'Manual Step & Power-On Reset Inputs (BTN_CLK, BTN_RST, R4/R32/C5, R5/R33/C6)',
+    nameAr: 'أزرار الخطوة والتصفير ومرشحاتها (BTN_CLK, BTN_RST, C5, C6)',
+    roleEn: 'Tactile buttons paired with pull-ups, surge resistors, and 100 nF RC debounce / power-on boot timing.',
+    roleAr: 'أزرار الضغط اليدوي مع دوائر RC لامتصاص الارتداد وتصفير بدء التشغيل التلقائي.',
+    refs: ['BTN_CLK', 'R4', 'R32', 'C5', 'BTN_RST', 'R5', 'R33', 'C6'],
+    boxMm: [11, 66, 37, 40],
+    callout: { side: 'left', anchorMm: [11, 86], labelPosMm: [-4, 86] },
+  },
+  {
+    id: 'sw_mode_dir',
+    badge: 'SW',
+    group: 'board',
+    nameEn: 'Mode & Direction Switches (SW2, SW3, R34, R35, R6, R8, LED2, LED4)',
+    nameAr: 'مفاتيح الوضع والاتجاه (SW2, SW3, R34, R35, LED2, LED4)',
+    roleEn: 'Slide switches selecting AUTO/MAN and UP/DOWN with 10 kΩ pull-downs and front-panel status LEDs.',
+    roleAr: 'مفاتيح تمرير لتحديد التلقائي/اليدوي والصعود/النزول مع مقاومات تثبيت 10 kΩ ومؤشرات LED.',
+    refs: ['SW2', 'R34', 'R6', 'LED2', 'SW3', 'R35', 'R8', 'LED4'],
+    boxMm: [49, 91, 35, 29],
+    callout: { side: 'bottom', anchorMm: [65, 120], labelPosMm: [50, 132] },
+  },
+  {
+    id: 'byp_caps',
+    badge: 'BYP',
+    group: 'board',
+    nameEn: '12× Local 100 nF Decoupling Capacitors (C2, C9–C20)',
+    nameAr: 'مكثفات العزل الموضعية 100 nF (C2, C9–C20)',
+    roleEn: 'Placed adjacent to every DIP IC supply pin pair to suppress fast CMOS switching voltage dips.',
+    roleAr: 'مثبّتة بجوار تغذية كل شريحة لامتصاص هبوط الجهد اللحظي أثناء التبديل الرقمي.',
+    refs: ['C2', 'C9', 'C10', 'C11', 'C12', 'C13', 'C14', 'C15', 'C16', 'C17', 'C18', 'C19', 'C20'],
+    boxMm: [167, 105, 9, 9],
+    callout: { side: 'right', anchorMm: [176, 110], labelPosMm: [185, 112] },
+  },
+];
+
+interface FullBoardAnnotatedDiagramProps {
+  onSpotlightRefs: (refs: string[], label: string) => void;
+  showEn: boolean;
+  showAr: boolean;
+  isPureAr: boolean;
+  compact?: boolean;
+}
+
+/**
+ * Fig. 1.0 — Whole-Board Black & White Orthographic PCB Blueprint with Annotated Zones & ICs
+ */
+export const FullBoardAnnotatedDiagram: React.FC<FullBoardAnnotatedDiagramProps> = ({
+  onSpotlightRefs,
+  showEn,
+  showAr,
+  isPureAr,
+  compact = false,
+}) => {
+  const [selectedId, setSelectedId] = useState<string>('clock_block');
+
+  const { components, geometry } = useMemo(() => {
+    const comps = buildPlacedComponents();
+    const geom = routePcbGeometry();
+    return { components: comps, geometry: geom };
+  }, []);
+
+  const activePart = useMemo(
+    () => FULL_BOARD_PARTS.find((p) => p.id === selectedId) ?? FULL_BOARD_PARTS[0],
+    [selectedId]
+  );
+
+  const highlightRefSet = useMemo(() => new Set(activePart.refs), [activePart]);
+
+  // SVG viewport maps 180x125 mm board at 4 px/mm inside generous left/right margins for B&W callouts
+  const scale = 4;
+  const ox = 190;
+  const oy = 56;
+  const bw = BOARD_W_MM * scale; // 720
+  const bh = BOARD_H_MM * scale; // 500
+  const mx = (xmm: number) => ox + xmm * scale;
+  const my = (ymm: number) => oy + ymm * scale;
+
+  return (
+    <figure className="print-avoid-break flex flex-col gap-3">
+      <div className="print-diagram border border-slate-300 dark:border-slate-700 bg-white rounded-[3px] p-3 flex flex-col gap-3">
+        {/* Monochrome Plate Header Bar */}
+        <div
+          dir={isPureAr ? 'rtl' : 'ltr'}
+          className="flex flex-wrap items-baseline justify-between gap-2 pb-2 border-b border-slate-300 text-slate-900"
+        >
+          <span className={`text-xs font-semibold ${isPureAr ? 'font-arabic' : 'font-mono'}`}>
+            {isPureAr
+              ? 'لوحة الدائرة الكاملة (أبيض وأسود · 180 × 125 مم) — المكونات ووظائفها'
+              : 'FULL BOARD ORTHOGRAPHIC PLATE (B&W · 180 × 125 mm) — ALL SUBSYSTEMS & INDIVIDUAL ICs'}
+          </span>
+          <span dir="ltr" className="text-[11px] font-mono text-slate-600 tabular-nums">
+            {isPureAr ? 'U1 مدمج مع الساعة · U2–U12 كل شريحة منفردة' : 'Clock Grouped (U1+RC) · U2–U12 Individual'}
+          </span>
+        </div>
+
+        {/* High-Contrast Black & White Full-Board Blueprint */}
+        <div dir="ltr" className="w-full overflow-x-auto print:overflow-visible bg-white">
+          <svg
+            viewBox="0 0 1100 630"
+            className="w-full min-w-[680px] print:min-w-0 h-auto block select-none bg-white"
+            role="img"
+            aria-label="Black and white annotated orthographic layout of the entire 180x125mm 0/100 BCD counter PCB"
+          >
+            {/* Outer Board Outline (Black Ink on White) */}
+            <rect
+              x={ox}
+              y={oy}
+              width={bw}
+              height={bh}
+              rx="4"
+              fill="#FFFFFF"
+              stroke="#0F172A"
+              strokeWidth="2"
+            />
+            <rect
+              x={ox + 4}
+              y={oy + 4}
+              width={bw - 8}
+              height={bh - 8}
+              rx="2"
+              fill="none"
+              stroke="#CBD5E1"
+              strokeWidth="0.7"
+            />
+
+            {/* Corner Mounting Holes H1–H4 */}
+            {MOUNTING_HOLES.map(([hx, hy], idx) => (
+              <g key={`mh-${idx}`}>
+                <circle cx={mx(hx)} cy={my(hy)} r="12" fill="#E2E8F0" stroke="#0F172A" strokeWidth="1.1" />
+                <circle cx={mx(hx)} cy={my(hy)} r="6.4" fill="#FFFFFF" stroke="#0F172A" strokeWidth="1" />
+                <text
+                  x={mx(hx)}
+                  y={my(hy) + (hy < 20 ? 19 : -15)}
+                  textAnchor="middle"
+                  fontFamily="IBM Plex Mono, monospace"
+                  fontSize="8"
+                  fontWeight="700"
+                  fill="#475569"
+                >
+                  H{idx + 1}
+                </text>
+              </g>
+            ))}
+
+            {/* Subtle Grayscale B.Cu Copper Traces (Real Routed Geometry) */}
+            <g>
+              {geometry.segments.map((seg, idx) => (
+                <line
+                  key={`tr-${idx}`}
+                  x1={mx(seg.x1)}
+                  y1={my(seg.y1)}
+                  x2={mx(seg.x2)}
+                  y2={my(seg.y2)}
+                  className="diagram-bw-trace"
+                  stroke="#CBD5E1"
+                  strokeWidth={Math.max(1.2, seg.width * 2.2)}
+                  strokeLinecap="round"
+                />
+              ))}
+              {geometry.jumpers.map((j) => (
+                <line
+                  key={j.id}
+                  x1={mx(j.x1)}
+                  y1={my(j.y1)}
+                  x2={mx(j.x2)}
+                  y2={my(j.y2)}
+                  className="diagram-bw-jumper"
+                  stroke="#94A3B8"
+                  strokeWidth="0.85"
+                  strokeDasharray="2.5 2.5"
+                />
+              ))}
+            </g>
+
+            {/* Physical Monochrome Component Silhouettes (Exact 1:1 Board Coordinates) */}
+            {components.map((comp) => {
+              const cx = mx(comp.x);
+              const cy = my(comp.y);
+              const isHighlighted = highlightRefSet.has(comp.ref);
+              const pads = getLocalPads(comp.kind);
+
+              if (comp.kind === 'dip8' || comp.kind === 'dip14' || comp.kind === 'dip16') {
+                const count = comp.kind === 'dip8' ? 8 : comp.kind === 'dip14' ? 14 : 16;
+                const half = count / 2;
+                const w = (half - 1) * 2.54 * scale + 9;
+                const h = 7.62 * scale - 4;
+                const x0 = cx - 4.5;
+                const y0 = cy - h / 2;
+                return (
+                  <g
+                    key={comp.ref}
+                    onClick={() => {
+                      const found = FULL_BOARD_PARTS.find((p) => p.refs.includes(comp.ref));
+                      if (found) setSelectedId(found.id);
+                    }}
+                    className="cursor-pointer"
+                  >
+                    {/* DIP IC pins */}
+                    {pads.map((p) => (
+                      <rect
+                        key={`${comp.ref}-${p.pin}`}
+                        x={mx(comp.x + p.lx) - 2.6}
+                        y={my(comp.y + p.ly) - 2.6}
+                        width="5.2"
+                        height="5.2"
+                        className="diagram-pin"
+                        fill={p.pin === '1' ? '#0F172A' : '#E2E8F0'}
+                        stroke="#0F172A"
+                        strokeWidth="0.8"
+                      />
+                    ))}
+                    {/* Black DIP Body */}
+                    <rect
+                      x={x0}
+                      y={y0}
+                      width={w}
+                      height={h}
+                      rx="1.5"
+                      className="diagram-ic-body"
+                      fill={isHighlighted ? '#000000' : '#1E293B'}
+                      stroke="#0F172A"
+                      strokeWidth={isHighlighted ? '2.2' : '1.2'}
+                    />
+                    {/* Pin-1 Notch */}
+                    <path
+                      d={`M ${x0},${y0 + h / 2 - 4} A 4,4 0 0,1 ${x0},${y0 + h / 2 + 4}`}
+                      fill="#FFFFFF"
+                    />
+                    <text
+                      x={x0 + w / 2}
+                      y={cy + 2.5}
+                      textAnchor="middle"
+                      fontFamily="IBM Plex Mono, monospace"
+                      fontSize="9.5"
+                      fontWeight="700"
+                      className="diagram-ic-label"
+                      fill="#FFFFFF"
+                    >
+                      {comp.ref} · {comp.value.replace('74HC', '')}
+                    </text>
+                  </g>
+                );
+              }
+
+              if (comp.kind === 'seg7') {
+                const w = 12.6 * scale;
+                const h = 19.0 * scale;
+                const x0 = cx - 4.5;
+                const y0 = cy - 9.5 * scale;
+                return (
+                  <g
+                    key={comp.ref}
+                    onClick={() => setSelectedId('dsp_bank')}
+                    className="cursor-pointer"
+                  >
+                    <rect
+                      x={x0}
+                      y={y0}
+                      width={w}
+                      height={h}
+                      rx="2"
+                      className="diagram-ic-body"
+                      fill="#1E293B"
+                      stroke="#0F172A"
+                      strokeWidth={isHighlighted ? '2.4' : '1.4'}
+                    />
+                    {/* White 7-segment figure "8" preview inside monochrome display */}
+                    <g stroke="#E2E8F0" strokeWidth="2.2" strokeLinecap="round" fill="none">
+                      <line x1={x0 + 17} y1={y0 + 18} x2={x0 + 34} y2={y0 + 18} />
+                      <line x1={x0 + 35} y1={y0 + 20} x2={x0 + 33} y2={y0 + 36} />
+                      <line x1={x0 + 33} y1={y0 + 40} x2={x0 + 31} y2={y0 + 56} />
+                      <line x1={x0 + 13} y1={y0 + 58} x2={x0 + 30} y2={y0 + 58} />
+                      <line x1={x0 + 14} y1={y0 + 40} x2={x0 + 12} y2={y0 + 56} />
+                      <line x1={x0 + 16} y1={y0 + 20} x2={x0 + 14} y2={y0 + 36} />
+                      <line x1={x0 + 15} y1={y0 + 38} x2={x0 + 32} y2={y0 + 38} />
+                    </g>
+                    <circle cx={x0 + 38} cy={y0 + 58} r="2" fill="#FFFFFF" />
+                    <text
+                      x={x0 + w / 2}
+                      y={y0 + 11}
+                      textAnchor="middle"
+                      fontFamily="IBM Plex Mono, monospace"
+                      fontSize="8.5"
+                      fontWeight="700"
+                      className="diagram-ic-label"
+                      fill="#FFFFFF"
+                    >
+                      {comp.ref}
+                    </text>
+                  </g>
+                );
+              }
+
+              if (comp.kind === 'res_h' || comp.kind === 'diode_h') {
+                const span = comp.kind === 'res_h' ? 10.16 * scale : 7.62 * scale;
+                return (
+                  <g key={comp.ref}>
+                    <line x1={cx} y1={cy} x2={cx + span} y2={cy} stroke="#0F172A" strokeWidth="1.2" />
+                    <rect
+                      x={cx + 5}
+                      y={cy - 4.5}
+                      width={span - 10}
+                      height="9"
+                      rx="1"
+                      fill={comp.kind === 'diode_h' ? '#334155' : '#F1F5F9'}
+                      stroke="#0F172A"
+                      strokeWidth="1"
+                    />
+                    <text
+                      x={cx + span / 2}
+                      y={cy - 6.5}
+                      textAnchor="middle"
+                      fontFamily="IBM Plex Mono, monospace"
+                      fontSize="6.8"
+                      fontWeight="600"
+                      fill="#0F172A"
+                    >
+                      {comp.ref}
+                    </text>
+                  </g>
+                );
+              }
+
+              if (comp.kind === 'res_v' || comp.kind === 'diode_v') {
+                const span = comp.kind === 'res_v' ? 10.16 * scale : 7.62 * scale;
+                const isArrayRes = /^R([9]|[1][0-9]|[2][0-9])$/.test(comp.ref);
+                return (
+                  <g key={comp.ref}>
+                    <line x1={cx} y1={cy} x2={cx} y2={cy + span} stroke="#0F172A" strokeWidth="1.1" />
+                    <rect
+                      x={cx - 4}
+                      y={cy + 5}
+                      width="8"
+                      height={span - 10}
+                      rx="1"
+                      fill={comp.kind === 'diode_v' ? '#334155' : '#F1F5F9'}
+                      stroke="#0F172A"
+                      strokeWidth="0.95"
+                    />
+                    {!isArrayRes && (
+                      <text
+                        x={cx}
+                        y={cy - 3}
+                        textAnchor="middle"
+                        fontFamily="IBM Plex Mono, monospace"
+                        fontSize="6.5"
+                        fontWeight="600"
+                        fill="#0F172A"
+                      >
+                        {comp.ref}
+                      </text>
+                    )}
+                  </g>
+                );
+              }
+
+              if (comp.kind === 'btn4') {
+                return (
+                  <g key={comp.ref}>
+                    <rect
+                      x={cx - 4}
+                      y={cy - 4}
+                      width={6.35 * scale + 8}
+                      height={5.08 * scale + 8}
+                      rx="2"
+                      fill="#F1F5F9"
+                      stroke="#0F172A"
+                      strokeWidth="1.3"
+                    />
+                    <circle
+                      cx={cx + 3.175 * scale}
+                      cy={cy + 2.54 * scale}
+                      r="7.5"
+                      fill="#0F172A"
+                    />
+                    <text
+                      x={cx + 3.175 * scale}
+                      y={cy - 6.5}
+                      textAnchor="middle"
+                      fontFamily="IBM Plex Mono, monospace"
+                      fontSize="7.2"
+                      fontWeight="700"
+                      fill="#0F172A"
+                    >
+                      {comp.ref}
+                    </text>
+                  </g>
+                );
+              }
+
+              if (comp.kind === 'sw3' || comp.kind === 'pot3') {
+                return (
+                  <g key={comp.ref}>
+                    <rect
+                      x={cx - 5}
+                      y={cy - 7}
+                      width={5.08 * scale + 10}
+                      height="14"
+                      rx="1.5"
+                      fill={comp.kind === 'pot3' ? '#E2E8F0' : '#0F172A'}
+                      stroke="#0F172A"
+                      strokeWidth="1.2"
+                    />
+                    {comp.kind === 'pot3' && (
+                      <circle cx={cx + 2.54 * scale} cy={cy} r="4.5" fill="#FFFFFF" stroke="#0F172A" strokeWidth="1" />
+                    )}
+                    <text
+                      x={cx + 2.54 * scale}
+                      y={cy - 10}
+                      textAnchor="middle"
+                      fontFamily="IBM Plex Mono, monospace"
+                      fontSize="7.2"
+                      fontWeight="700"
+                      fill="#0F172A"
+                    >
+                      {comp.ref}
+                    </text>
+                  </g>
+                );
+              }
+
+              if (comp.kind === 'barrel') {
+                return (
+                  <g key={comp.ref}>
+                    <rect
+                      x={cx - 32}
+                      y={cy - 14}
+                      width="42"
+                      height="36"
+                      rx="2"
+                      className="diagram-ic-body"
+                      fill="#1E293B"
+                      stroke="#0F172A"
+                      strokeWidth="1.4"
+                    />
+                    <text
+                      x={cx - 11}
+                      y={cy + 6}
+                      textAnchor="middle"
+                      fontFamily="IBM Plex Mono, monospace"
+                      fontSize="8.5"
+                      fontWeight="700"
+                      className="diagram-ic-label"
+                      fill="#FFFFFF"
+                    >
+                      J1 5V
+                    </text>
+                  </g>
+                );
+              }
+
+              if (comp.kind === 'fuse') {
+                return (
+                  <g key={comp.ref}>
+                    <rect x={cx - 4} y={cy - 6} width={5.08 * scale + 8} height="12" rx="4" fill="#E2E8F0" stroke="#0F172A" strokeWidth="1.2" />
+                    <text x={cx + 2.54 * scale} y={cy - 8.5} textAnchor="middle" fontFamily="IBM Plex Mono, monospace" fontSize="7.2" fontWeight="700" fill="#0F172A">
+                      {comp.ref}
+                    </text>
+                  </g>
+                );
+              }
+
+              if (comp.kind === 'led') {
+                return (
+                  <g key={comp.ref}>
+                    <circle cx={cx + 1.27 * scale} cy={cy} r="7" fill="#FFFFFF" stroke="#0F172A" strokeWidth="1.4" />
+                    <circle cx={cx + 1.27 * scale} cy={cy} r="2.8" fill="#0F172A" />
+                    <text x={cx + 1.27 * scale} y={cy - 9.5} textAnchor="middle" fontFamily="IBM Plex Mono, monospace" fontSize="6.8" fontWeight="700" fill="#0F172A">
+                      {comp.ref}
+                    </text>
+                  </g>
+                );
+              }
+
+              // cap_elec / cap_cer
+              const isElec = comp.kind === 'cap_elec';
+              return (
+                <g key={comp.ref}>
+                  {isElec ? (
+                    <circle cx={cx + 1.27 * scale} cy={cy} r="8.5" fill="#E2E8F0" stroke="#0F172A" strokeWidth="1.3" />
+                  ) : (
+                    <rect x={cx - 2} y={cy - 4} width={2.54 * scale + 4} height="8" rx="3" fill="#F8FAFC" stroke="#0F172A" strokeWidth="1" />
+                  )}
+                  <text
+                    x={cx + 1.27 * scale}
+                    y={cy + (isElec ? 16 : -6)}
+                    textAnchor="middle"
+                    fontFamily="IBM Plex Mono, monospace"
+                    fontSize="6.4"
+                    fontWeight="600"
+                    fill="#334155"
+                  >
+                    {comp.ref}
+                  </text>
+                </g>
+              );
+            })}
+
+            {/* Zone Outlines & Interactive Monochrome Selection Boxes */}
+            {FULL_BOARD_PARTS.map((part) => {
+              const [bx, by, bwidth, bheight] = part.boxMm;
+              const isSelected = part.id === selectedId;
+              return (
+                <g key={`zone-${part.id}`}>
+                  <rect
+                    x={mx(bx)}
+                    y={my(by)}
+                    width={bwidth * scale}
+                    height={bheight * scale}
+                    rx="2"
+                    fill="none"
+                    stroke={isSelected ? '#000000' : part.group === 'clock' ? '#0F172A' : '#64748B'}
+                    strokeWidth={isSelected ? '2' : part.group === 'clock' ? '1.35' : '0.85'}
+                    strokeDasharray={part.group === 'ic' && !isSelected ? 'none' : '4 2.5'}
+                    strokeOpacity={part.group === 'ic' && !isSelected ? 0 : 0.9}
+                    onClick={() => setSelectedId(part.id)}
+                    className="cursor-pointer"
+                  />
+
+                  {/* Crisp Outer Callouts with Leader Lines */}
+                  {part.callout && (() => {
+                    const ax = mx(part.callout.anchorMm[0]);
+                    const ay = my(part.callout.anchorMm[1]);
+                    const lx = mx(part.callout.labelPosMm[0]);
+                    const ly = my(part.callout.labelPosMm[1]);
+                    const textAnchor =
+                      part.callout.side === 'left'
+                        ? 'end'
+                        : part.callout.side === 'right'
+                          ? 'start'
+                          : 'middle';
+                    const badgeText =
+                      part.id === 'clock_block'
+                        ? '[CLK] Clock (U1 NE555P+RC)'
+                        : part.id === 'pwr_rail'
+                          ? '[PWR] 5V Entry, F1, SW1, D3'
+                          : part.id === 'dsp_bank'
+                            ? '[DSP] 3× 5161AS (000–100)'
+                            : part.id === 'res_array'
+                              ? '[RES] 21× 330Ω'
+                              : part.id === 'stretch_net'
+                                ? '[STR] 1µs Stretchers'
+                                : part.id === 'btn_inputs'
+                                  ? '[BTN] Step & POR'
+                                  : part.id === 'sw_mode_dir'
+                                    ? '[SW] SW2 / SW3'
+                                    : part.id === 'byp_caps'
+                                      ? '[BYP] 12× 100nF'
+                                      : `[${part.badge}] ${part.badge === 'U7' ? '74HC08' : part.badge === 'U8' ? '74HC04' : '74HC32'}`;
+                    return (
+                      <g onClick={() => setSelectedId(part.id)} className="cursor-pointer">
+                        <line x1={ax} y1={ay} x2={lx} y2={ly} stroke="#0F172A" strokeWidth={isSelected ? '1.6' : '1.05'} />
+                        <circle cx={ax} cy={ay} r="2.3" className="diagram-dot" fill="#0F172A" />
+                        <text
+                          x={lx + (part.callout.side === 'left' ? -4 : part.callout.side === 'right' ? 4 : 0)}
+                          y={ly + (part.callout.side === 'top' ? -5 : part.callout.side === 'bottom' ? 11 : 3)}
+                          textAnchor={textAnchor}
+                          fontFamily="IBM Plex Mono, monospace"
+                          fontSize="8.8"
+                          fontWeight={isSelected ? '700' : '600'}
+                          fill="#0F172A"
+                        >
+                          {badgeText}
+                        </text>
+                      </g>
+                    );
+                  })()}
+                </g>
+              );
+            })}
+
+            {/* On-Board IC Index Tag Badges Above U2, U3, U10–U12, U4–U6 */}
+            {[
+              { ref: 'U3', x: 65, y: 40.5, label: '[U3] 74HC157 Mux', id: 'ic_u3' },
+              { ref: 'U2', x: 60.5, y: 68.5, label: '[U2] 74HC14 Schmitt', id: 'ic_u2' },
+              { ref: 'U12', x: 99, y: 55.2, label: '[U12] 4511 (100s)', id: 'ic_u12' },
+              { ref: 'U11', x: 127, y: 55.2, label: '[U11] 4511 (10s)', id: 'ic_u11' },
+              { ref: 'U10', x: 155, y: 55.2, label: '[U10] 4511 (1s)', id: 'ic_u10' },
+              { ref: 'U6', x: 99, y: 77.2, label: '[U6] 74HC192 (100s)', id: 'ic_u6' },
+              { ref: 'U5', x: 127, y: 77.2, label: '[U5] 74HC192 (10s)', id: 'ic_u5' },
+              { ref: 'U4', x: 155, y: 77.2, label: '[U4] 74HC192 (1s)', id: 'ic_u4' },
+            ].map((tag) => {
+              const activeTag = selectedId === tag.id;
+              return (
+                <g key={tag.ref} onClick={() => setSelectedId(tag.id)} className="cursor-pointer">
+                  <rect
+                    x={mx(tag.x) - 42}
+                    y={my(tag.y) - 9}
+                    width="84"
+                    height="12"
+                    rx="1.5"
+                    className="diagram-tag-rect"
+                    fill={activeTag ? '#0F172A' : '#FFFFFF'}
+                    stroke="#0F172A"
+                    strokeWidth={activeTag ? '1.3' : '0.8'}
+                  />
+                  <text
+                    x={mx(tag.x)}
+                    y={my(tag.y) - 0.5}
+                    textAnchor="middle"
+                    fontFamily="IBM Plex Mono, monospace"
+                    fontSize="7.4"
+                    fontWeight="700"
+                    fill={activeTag ? '#FFFFFF' : '#0F172A'}
+                  >
+                    {tag.label}
+                  </text>
+                </g>
+              );
+            })}
+          </svg>
+        </div>
+
+        {/* Selected Component Detail Banner (B&W Archival Bar) */}
+        <div
+          dir={isPureAr ? 'rtl' : 'ltr'}
+          className="no-print border border-slate-300 bg-slate-50 px-3 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-900"
+        >
+          <div className="flex flex-col gap-0.5 min-w-0 flex-1">
+            <div className="flex flex-wrap items-baseline gap-2">
+              <span className="font-mono font-bold px-1.5 py-0.5 bg-slate-900 text-white text-[10.5px]">
+                {activePart.badge}
+              </span>
+              <span className={`font-semibold ${isPureAr ? 'font-arabic' : ''}`}>
+                {isPureAr ? activePart.nameAr : activePart.nameEn}
+              </span>
+            </div>
+            <p className={`text-slate-700 leading-snug ${isPureAr ? 'font-arabic' : ''}`}>
+              {isPureAr ? activePart.roleAr : activePart.roleEn}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => onSpotlightRefs(activePart.refs, activePart.nameEn)}
+            className="inline-flex items-center gap-1 px-2.5 py-1 bg-white border border-slate-400 text-slate-900 hover:bg-slate-900 hover:text-white transition-colors font-mono text-[11px] cursor-pointer whitespace-nowrap shrink-0"
+          >
+            <Crosshair className="w-3 h-3" />
+            <span>{isPureAr ? 'تحديد على اللوحة' : 'Spotlight on PCB'}</span>
+          </button>
+        </div>
+
+        {/* Complete Black & White Part Functionality Summary Table (All Board Zones + U2–U12 Individual + Clock Exception) */}
+        <div className="overflow-x-auto print:overflow-visible border-t border-slate-300 pt-2">
+          <table className="w-full text-start border-collapse text-xs text-slate-900" dir={isPureAr ? 'rtl' : 'ltr'}>
+            <thead className="bg-slate-100 border-b border-slate-300">
+              <tr className="text-[11px] font-mono text-slate-700">
+                <th className="py-2 px-2 font-semibold whitespace-nowrap">{isPureAr ? 'الرمز' : 'Tag'}</th>
+                <th className="py-2 px-2 font-semibold">{isPureAr ? 'الجزء / الشريحة' : 'Board Section / Individual IC'}</th>
+                {!compact && (
+                  <th className="py-2 px-2 font-semibold">{isPureAr ? 'ملخص الوظيفة' : 'Summarized Functionality'}</th>
+                )}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-200">
+              {FULL_BOARD_PARTS.map((part) => {
+                const isSelected = part.id === selectedId;
+                return (
+                  <tr
+                    key={`sum-${part.id}`}
+                    onClick={() => setSelectedId(part.id)}
+                    className={`cursor-pointer align-top transition-colors ${
+                      isSelected ? 'bg-slate-200/75' : 'hover:bg-slate-50'
+                    }`}
+                  >
+                    <td className="py-2 px-2 font-mono font-bold whitespace-nowrap tabular-nums text-slate-900">
+                      [{part.badge}]
+                    </td>
+                    <td className="py-2 px-2">
+                      {showEn && (
+                        <div dir="ltr" className="font-medium text-slate-900">
+                          {part.nameEn}
+                        </div>
+                      )}
+                      {showAr && (
+                        <div dir="rtl" className={`font-arabic ${showEn ? 'text-slate-600 mt-0.5' : 'font-medium text-slate-900'}`}>
+                          {part.nameAr}
+                        </div>
+                      )}
+                      {compact && (
+                        <div className={`text-[11px] text-slate-600 mt-1 ${isPureAr ? 'font-arabic text-right' : ''}`} dir={isPureAr ? 'rtl' : 'ltr'}>
+                          {isPureAr ? part.roleAr : part.roleEn}
+                        </div>
+                      )}
+                    </td>
+                    {!compact && (
+                      <td className="py-2 px-2 text-slate-700 leading-relaxed">
+                        {showEn && <div dir="ltr">{part.roleEn}</div>}
+                        {showAr && (
+                          <div dir="rtl" className={`font-arabic ${showEn ? 'text-slate-600 mt-0.5' : ''}`}>
+                            {part.roleAr}
+                          </div>
+                        )}
+                      </td>
+                    )}
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <figcaption className="text-xs text-slate-500 dark:text-slate-400 print-muted flex flex-wrap items-center justify-between gap-2">
+        <span dir="ltr" className="font-mono">
+          Fig. 1.0 — Full-board monochrome orthographic blueprint (180 × 125 mm) labeling all board subsystems, the grouped Clock stage (U1 + RC), and every individual logic/counter/decoder IC (U2–U12).
+        </span>
+        {isPureAr && (
+          <span dir="rtl" className="font-arabic">
+            شكل 1.0 — مخطط أبيض وأسود كامل للوحة (180 × 125 مم) يوضّح كل أجزاء الدائرة ووظائفها، مع تجميع مرحلة الساعة (U1) وإفراد كل شريحة من U2 إلى U12.
           </span>
         )}
       </figcaption>

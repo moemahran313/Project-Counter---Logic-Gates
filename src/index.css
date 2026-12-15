@@ -517,6 +517,25 @@ input[type="range"].bench-slider::-moz-range-thumb {
     stroke: #0f172a !important;
   }
 
+  .print-diagram svg rect.diagram-ic-body,
+  .print-diagram svg polygon.diagram-ic-body {
+    fill: #0f172a !important;
+    stroke: #0f172a !important;
+  }
+
+  .print-diagram svg text.diagram-ic-label {
+    fill: #ffffff !important;
+  }
+
+  .print-diagram svg line.diagram-bw-trace,
+  .print-diagram svg path.diagram-bw-trace {
+    stroke: #cbd5e1 !important;
+  }
+
+  .print-diagram svg line.diagram-bw-jumper {
+    stroke: #64748b !important;
+  }
+
   .print-diagram svg circle {
     fill: #ffffff !important;
     stroke: #0f172a !important;
