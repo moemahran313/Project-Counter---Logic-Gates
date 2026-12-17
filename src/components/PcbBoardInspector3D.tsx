@@ -159,7 +159,7 @@ function createPcbMaskTexture(
   side: 'top' | 'bottom',
   components: PlacedComponent[],
   segments: ReturnType<typeof routePcbGeometry>['segments'],
-  jumpers: ReturnType<typeof routePcbGeometry>['jumpers'],
+  vias: ReturnType<typeof routePcbGeometry>['vias'],
   showLabels: boolean,
   maxAnisotropy: number,
   textureWidth = 2048
@@ -233,7 +233,7 @@ function createPcbMaskTexture(
       ctx.stroke();
     }
 
-    // Clearances around non-GND pads and wire jumper B.Cu pads in B.Cu ground pour (>= 0.60mm)
+    // Clearances around non-GND pads and plated vias in B.Cu ground pour (>= 0.60mm)
     const nets = buildNetTable(components);
     const allPads = collectWorldPads(components, nets);
     for (const p of allPads) {
@@ -254,37 +254,33 @@ function createPcbMaskTexture(
         ctx.fill();
       }
     }
-    for (const j of jumpers) {
-      for (const [jx, jy] of [
-        [j.x1, j.y1],
-        [j.x2, j.y2],
-      ]) {
-        if (j.netName === 'GND') {
-          ctx.strokeStyle = '#2B5B34';
-          ctx.lineWidth = 0.45 * sx;
-          ctx.beginPath();
-          ctx.moveTo((jx - 1.4) * sx, jy * sy);
-          ctx.lineTo((jx + 1.4) * sx, jy * sy);
-          ctx.moveTo(jx * sx, (jy - 1.4) * sy);
-          ctx.lineTo(jx * sx, (jy + 1.4) * sy);
-          ctx.stroke();
-        } else {
-          ctx.fillStyle = '#122616';
-          ctx.beginPath();
-          ctx.arc(jx * sx, jy * sy, (0.8 + 0.6) * sx, 0, Math.PI * 2);
-          ctx.fill();
-        }
+    for (const v of vias) {
+      if (v.netName === 'GND') {
+        ctx.strokeStyle = '#2B5B34';
+        ctx.lineWidth = 0.4 * sx;
+        ctx.beginPath();
+        ctx.moveTo((v.x - 1.2) * sx, v.y * sy);
+        ctx.lineTo((v.x + 1.2) * sx, v.y * sy);
+        ctx.moveTo(v.x * sx, (v.y - 1.2) * sy);
+        ctx.lineTo(v.x * sx, (v.y + 1.2) * sy);
+        ctx.stroke();
+      } else {
+        ctx.fillStyle = '#122616';
+        ctx.beginPath();
+        ctx.arc(v.x * sx, v.y * sy, (v.size / 2 + 0.6) * sx, 0, Math.PI * 2);
+        ctx.fill();
       }
     }
   }
 
-  // Subtle under-mask copper trace impression on B.Cu ONLY (1-layer bottom-only PCB)
-  if (side === 'bottom') {
+  // Subtle under-mask copper trace impression on both F.Cu (top) and B.Cu (bottom)
+  {
+    const targetLayer = side === 'top' ? 'F.Cu' : 'B.Cu';
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     for (const seg of segments) {
-      if (seg.layer !== 'B.Cu') continue;
-      ctx.strokeStyle = '#31643A';
+      if (seg.layer !== targetLayer) continue;
+      ctx.strokeStyle = side === 'top' ? '#336B3D' : '#31643A';
       ctx.lineWidth = (seg.width + 0.1) * sx;
       ctx.beginPath();
       ctx.moveTo(seg.x1 * sx, seg.y1 * sy);
@@ -306,32 +302,6 @@ function createPcbMaskTexture(
       (BOARD_W_MM / 2) * sx,
       5.1 * sy
     );
-
-    // Top Wire Jumper silkscreen placement lines & end-bore rings (F.SilkS)
-    ctx.save();
-    ctx.strokeStyle = 'rgba(226, 232, 240, 0.55)';
-    ctx.lineWidth = 1.4;
-    ctx.setLineDash([4, 3]);
-    for (const j of jumpers) {
-      ctx.beginPath();
-      ctx.moveTo(j.x1 * sx, j.y1 * sy);
-      ctx.lineTo(j.x2 * sx, j.y2 * sy);
-      ctx.stroke();
-    }
-    ctx.setLineDash([]);
-    ctx.strokeStyle = 'rgba(241, 245, 249, 0.55)';
-    ctx.lineWidth = 1.1;
-    for (const j of jumpers) {
-      for (const [jx, jy] of [
-        [j.x1, j.y1],
-        [j.x2, j.y2],
-      ]) {
-        ctx.beginPath();
-        ctx.arc(jx * sx, jy * sy, 0.65 * sx, 0, Math.PI * 2);
-        ctx.stroke();
-      }
-    }
-    ctx.restore();
 
     // Component silkscreen courtyard outlines & optional ref designators
     for (const comp of components) {
@@ -704,7 +674,7 @@ export const PcbBoardInspector3D: React.FC<PcbBoardInspector3DProps> = React.mem
     const topPlaneGeom = track(new THREE.PlaneGeometry(BOARD_W, BOARD_H));
     topPlaneGeom.rotateX(-Math.PI / 2);
     let topMaskTex = track(
-      createPcbMaskTexture('top', components, routeGeom.segments, routeGeom.jumpers, propsRef.current.showLabels, maxAniso, maskTexWidth)
+      createPcbMaskTexture('top', components, routeGeom.segments, routeGeom.vias, propsRef.current.showLabels, maxAniso, maskTexWidth)
     );
     const topMaskMat = track(
       new THREE.MeshPhysicalMaterial({
@@ -724,7 +694,7 @@ export const PcbBoardInspector3D: React.FC<PcbBoardInspector3DProps> = React.mem
     const botPlaneGeom = track(new THREE.PlaneGeometry(BOARD_W, BOARD_H));
     botPlaneGeom.rotateX(Math.PI / 2);
     let botMaskTex = track(
-      createPcbMaskTexture('bottom', components, routeGeom.segments, routeGeom.jumpers, propsRef.current.showLabels, maxAniso, maskTexWidth)
+      createPcbMaskTexture('bottom', components, routeGeom.segments, routeGeom.vias, propsRef.current.showLabels, maxAniso, maskTexWidth)
     );
     const botMaskMat = track(
       new THREE.MeshPhysicalMaterial({
@@ -740,7 +710,7 @@ export const PcbBoardInspector3D: React.FC<PcbBoardInspector3DProps> = React.mem
     botMaskMesh.position.y = -HALF_T;
     boardRoot.add(botMaskMesh);
 
-    // ==================== 2. 3D COPPER TRACES (B.Cu ONLY >=0.60mm) & TOP WIRE JUMPERS ====================
+    // ==================== 2. 3D COPPER TRACES (2-LAYER F.Cu + B.Cu >=0.60mm) ====================
     const traceSegs = routeGeom.segments;
     const unitBoxGeom = track(new THREE.BoxGeometry(1, 1, 1));
     const traceMat = track(
@@ -767,7 +737,7 @@ export const PcbBoardInspector3D: React.FC<PcbBoardInspector3DProps> = React.mem
       const dz = z2 - z1;
       const len = Math.max(0.005, Math.hypot(dx, dz));
       const w = Math.max(0.055, seg.width * MM);
-      const yPos = -(HALF_T + 0.005);
+      const yPos = seg.layer === 'F.Cu' ? HALF_T + 0.005 : -(HALF_T + 0.005);
 
       _dummy.position.set((x1 + x2) / 2, yPos, (z1 + z2) / 2);
       _dummy.rotation.set(0, -Math.atan2(dz, dx), 0);
@@ -792,7 +762,7 @@ export const PcbBoardInspector3D: React.FC<PcbBoardInspector3DProps> = React.mem
     boardRoot.add(traceInstanced);
     boardRoot.add(traceJointInstanced);
 
-    // ==================== 3. NON-PTH B.Cu PADS, BACK SOLDER FILLETS, CLIPPED LEADS & TOP WIRE JUMPERS ====================
+    // ==================== 3. 2-LAYER PTH PADS, PLATED VIAS, BACK SOLDER FILLETS & CLIPPED LEADS ====================
     const pinPads = allPads.filter((p) => !p.ref.startsWith('H'));
     const goldPadMat = track(
       new THREE.MeshStandardMaterial({
@@ -823,9 +793,9 @@ export const PcbBoardInspector3D: React.FC<PcbBoardInspector3DProps> = React.mem
       })
     );
 
-    // Bottom-only non-PTH annular pad discs (1 per pin on B.Cu; zero F.Cu pads)
+    // 2-Layer plated annular pad discs (Top F.Cu + Bottom B.Cu)
     const padDiscGeom = track(new THREE.CylinderGeometry(0.5, 0.5, 0.01, 16));
-    const padDiscsMesh = new THREE.InstancedMesh(padDiscGeom, goldPadMat, pinPads.length);
+    const padDiscsMesh = new THREE.InstancedMesh(padDiscGeom, goldPadMat, pinPads.length * 2);
 
     // Back-side glossy solder fillets (1 per THT pin)
     const solderFilletGeom = track(createSolderFilletGeometry());
@@ -835,7 +805,7 @@ export const PcbBoardInspector3D: React.FC<PcbBoardInspector3DProps> = React.mem
     const clippedLeadGeom = track(new THREE.CylinderGeometry(0.015, 0.013, 0.135, 10));
     const clippedLeadsMesh = new THREE.InstancedMesh(clippedLeadGeom, leadMat, pinPads.length);
 
-    // Unplated top drill holes entering FR-4 (no top copper ring)
+    // Plated drill holes on top surface
     const drillHoleGeom = track(new THREE.CylinderGeometry(0.5, 0.5, 0.014, 12));
     const drillHolesMesh = new THREE.InstancedMesh(drillHoleGeom, barrelDarkMat, pinPads.length);
 
@@ -845,12 +815,18 @@ export const PcbBoardInspector3D: React.FC<PcbBoardInspector3DProps> = React.mem
       const padDia = pad.size * MM;
       const drillDia = pad.drill * MM;
 
-      // Bottom B.Cu solderable pad ONLY
+      // Bottom B.Cu pad ring
       _dummy.position.set(wx, -(HALF_T + 0.006), wz);
       _dummy.rotation.set(0, 0, 0);
       _dummy.scale.set(padDia * 1.05, 1, padDia * 1.05);
       _dummy.updateMatrix();
-      padDiscsMesh.setMatrixAt(idx, _dummy.matrix);
+      padDiscsMesh.setMatrixAt(idx * 2, _dummy.matrix);
+
+      // Top F.Cu pad ring
+      _dummy.position.set(wx, HALF_T + 0.006, wz);
+      _dummy.scale.set(padDia * 0.96, 1, padDia * 0.96);
+      _dummy.updateMatrix();
+      padDiscsMesh.setMatrixAt(idx * 2 + 1, _dummy.matrix);
 
       // Solder fillet on back (-Y)
       const filletScale = Math.max(0.85, Math.min(1.45, pad.size / 1.5));
@@ -865,7 +841,7 @@ export const PcbBoardInspector3D: React.FC<PcbBoardInspector3DProps> = React.mem
       _dummy.updateMatrix();
       clippedLeadsMesh.setMatrixAt(idx, _dummy.matrix);
 
-      // Top dark bore hole (unplated non-PTH hole)
+      // Top bore hole
       _dummy.position.set(wx, HALF_T + 0.008, wz);
       _dummy.scale.set(drillDia, 1, drillDia);
       _dummy.updateMatrix();
@@ -881,121 +857,59 @@ export const PcbBoardInspector3D: React.FC<PcbBoardInspector3DProps> = React.mem
     drillHolesMesh.computeBoundingSphere();
     boardRoot.add(padDiscsMesh, solderFilletsMesh, clippedLeadsMesh, drillHolesMesh);
 
-    // 4 Corner M3 Bottom-Only Mounting Copper Pads (non-PTH: bottom ring only, raw FR-4 wall)
+    // 4 Corner M3 2-Layer Mounting Copper Rings (top & bottom)
     const m3RingGeom = track(new THREE.RingGeometry(1.62 * MM, 3.05 * MM, 32));
     const m3BotGeom = track(m3RingGeom.clone());
     m3BotGeom.rotateX(Math.PI / 2);
+    const m3TopGeom = track(m3RingGeom.clone());
+    m3TopGeom.rotateX(-Math.PI / 2);
     for (const [hx, hy] of MOUNTING_HOLES) {
       const wx = toWorldX(hx);
       const wz = toWorldZ(hy);
       const botRing = new THREE.Mesh(m3BotGeom, goldPadMat);
       botRing.position.set(wx, -(HALF_T + 0.007), wz);
-      boardRoot.add(botRing);
+      const topRing = new THREE.Mesh(m3TopGeom, goldPadMat);
+      topRing.position.set(wx, HALF_T + 0.007, wz);
+      boardRoot.add(botRing, topRing);
     }
 
-    // 3D Top Insulated Wire Jumpers (JMP1..JMPN) + Bottom 1.60mm Non-PTH Solder Pads
-    const jumpers = routeGeom.jumpers;
-    const jumperSpanGeom = track(new THREE.CylinderGeometry(0.5, 0.5, 1, 8));
-    jumperSpanGeom.rotateZ(Math.PI / 2);
-    const jumperSpanMat = track(
-      new THREE.MeshStandardMaterial({
-        color: 0xffffff,
-        roughness: 0.42,
-        metalness: 0.18,
-      })
-    );
-    const jumperSpanInstanced = new THREE.InstancedMesh(jumperSpanGeom, jumperSpanMat, Math.max(1, jumpers.length));
-    jumperSpanInstanced.instanceColor = new THREE.InstancedBufferAttribute(
-      new Float32Array(Math.max(1, jumpers.length) * 3),
-      3
-    );
+    // 3D Plated Vias bridging F.Cu <-> B.Cu (zero raised jumper wires)
+    const vias = routeGeom.vias;
+    if (vias.length > 0) {
+      const viaRingInstanced = new THREE.InstancedMesh(padDiscGeom, goldPadMat, vias.length * 2);
+      const viaBoreInstanced = new THREE.InstancedMesh(drillHoleGeom, barrelDarkMat, vias.length * 2);
 
-    const jumperDropGeom = track(new THREE.CylinderGeometry(0.02, 0.02, 0.11, 8));
-    const jumperDropInstanced = new THREE.InstancedMesh(jumperDropGeom, leadMat, Math.max(1, jumpers.length * 2));
-    const jumperPadInstanced = new THREE.InstancedMesh(padDiscGeom, goldPadMat, Math.max(1, jumpers.length * 2));
-    const jumperFilletInstanced = new THREE.InstancedMesh(solderFilletGeom, solderMat, Math.max(1, jumpers.length * 2));
-    const jumperLeadInstanced = new THREE.InstancedMesh(clippedLeadGeom, leadMat, Math.max(1, jumpers.length * 2));
-    const jumperBoreInstanced = new THREE.InstancedMesh(drillHoleGeom, barrelDarkMat, Math.max(1, jumpers.length * 2));
+      vias.forEach((v, idx) => {
+        const vx = toWorldX(v.x);
+        const vz = toWorldZ(v.y);
+        const viaDia = v.size * MM;
+        const drillDia = v.drill * MM;
 
-    if (jumpers.length > 0) {
-      jumpers.forEach((jmp, idx) => {
-        const x1 = toWorldX(jmp.x1);
-        const z1 = toWorldZ(jmp.y1);
-        const x2 = toWorldX(jmp.x2);
-        const z2 = toWorldZ(jmp.y2);
-        const dx = x2 - x1;
-        const dz = z2 - z1;
-        const len = Math.max(0.02, Math.hypot(dx, dz));
-        const wireDia = 0.044; // 0.44mm 22AWG jumper wire
-
-        _dummy.position.set((x1 + x2) / 2, HALF_T + 0.095, (z1 + z2) / 2);
-        _dummy.rotation.set(0, -Math.atan2(dz, dx), 0);
-        _dummy.scale.set(len, wireDia, wireDia);
+        _dummy.rotation.set(0, 0, 0);
+        _dummy.scale.set(viaDia, 1, viaDia);
+        _dummy.position.set(vx, HALF_T + 0.006, vz);
         _dummy.updateMatrix();
-        jumperSpanInstanced.setMatrixAt(idx, _dummy.matrix);
+        viaRingInstanced.setMatrixAt(idx * 2, _dummy.matrix);
 
-        const padDia = 1.6 * MM;
-        const drillDia = 0.85 * MM;
-        const endPts: Array<[number, number]> = [
-          [x1, z1],
-          [x2, z2],
-        ];
-        endPts.forEach(([ex, ez], eIdx) => {
-          const outIdx = idx * 2 + eIdx;
+        _dummy.position.set(vx, -(HALF_T + 0.006), vz);
+        _dummy.updateMatrix();
+        viaRingInstanced.setMatrixAt(idx * 2 + 1, _dummy.matrix);
 
-          // Vertical jumper leg drop on top
-          _dummy.rotation.set(0, 0, 0);
-          _dummy.scale.set(1, 1, 1);
-          _dummy.position.set(ex, HALF_T + 0.048, ez);
-          _dummy.updateMatrix();
-          jumperDropInstanced.setMatrixAt(outIdx, _dummy.matrix);
+        _dummy.scale.set(drillDia, 1, drillDia);
+        _dummy.position.set(vx, HALF_T + 0.008, vz);
+        _dummy.updateMatrix();
+        viaBoreInstanced.setMatrixAt(idx * 2, _dummy.matrix);
 
-          // Bottom B.Cu 1.60mm pad ONLY
-          _dummy.position.set(ex, -(HALF_T + 0.006), ez);
-          _dummy.scale.set(padDia, 1, padDia);
-          _dummy.updateMatrix();
-          jumperPadInstanced.setMatrixAt(outIdx, _dummy.matrix);
-
-          // Bottom solder fillet
-          _dummy.position.set(ex, -(HALF_T + 0.008), ez);
-          _dummy.scale.set(1.02, 1.02, 1.02);
-          _dummy.updateMatrix();
-          jumperFilletInstanced.setMatrixAt(outIdx, _dummy.matrix);
-
-          // Bottom clipped jumper wire tail
-          _dummy.position.set(ex, -(HALF_T + 0.072), ez);
-          _dummy.scale.set(0.95, 1, 0.95);
-          _dummy.updateMatrix();
-          jumperLeadInstanced.setMatrixAt(outIdx, _dummy.matrix);
-
-          // Top unplated 0.85mm bore hole
-          _dummy.position.set(ex, HALF_T + 0.008, ez);
-          _dummy.scale.set(drillDia, 1, drillDia);
-          _dummy.updateMatrix();
-          jumperBoreInstanced.setMatrixAt(outIdx, _dummy.matrix);
-        });
+        _dummy.position.set(vx, -(HALF_T + 0.008), vz);
+        _dummy.updateMatrix();
+        viaBoreInstanced.setMatrixAt(idx * 2 + 1, _dummy.matrix);
       });
 
-      jumperSpanInstanced.instanceMatrix.needsUpdate = true;
-      jumperSpanInstanced.computeBoundingSphere();
-      jumperDropInstanced.instanceMatrix.needsUpdate = true;
-      jumperDropInstanced.computeBoundingSphere();
-      jumperPadInstanced.instanceMatrix.needsUpdate = true;
-      jumperPadInstanced.computeBoundingSphere();
-      jumperFilletInstanced.instanceMatrix.needsUpdate = true;
-      jumperFilletInstanced.computeBoundingSphere();
-      jumperLeadInstanced.instanceMatrix.needsUpdate = true;
-      jumperLeadInstanced.computeBoundingSphere();
-      jumperBoreInstanced.instanceMatrix.needsUpdate = true;
-      jumperBoreInstanced.computeBoundingSphere();
-      boardRoot.add(
-        jumperSpanInstanced,
-        jumperDropInstanced,
-        jumperPadInstanced,
-        jumperFilletInstanced,
-        jumperLeadInstanced,
-        jumperBoreInstanced
-      );
+      viaRingInstanced.instanceMatrix.needsUpdate = true;
+      viaRingInstanced.computeBoundingSphere();
+      viaBoreInstanced.instanceMatrix.needsUpdate = true;
+      viaBoreInstanced.computeBoundingSphere();
+      boardRoot.add(viaRingInstanced, viaBoreInstanced);
     }
 
     // ==================== 4. 85 TOP-SIDE 3D THT COMPONENTS ====================
@@ -1679,8 +1593,9 @@ export const PcbBoardInspector3D: React.FC<PcbBoardInspector3DProps> = React.mem
 
       const targetNet = tn.netName;
 
-      // 1. Highlighted B.Cu trace ribbons (raised proud of bottom solder mask)
+      // 1. Highlighted B.Cu & F.Cu trace ribbons (raised proud of top/bottom solder mask)
       const bcuSegs = traceSegs.filter((s) => s.netName === targetNet && s.layer === 'B.Cu');
+      const fcuSegs = traceSegs.filter((s) => s.netName === targetNet && s.layer === 'F.Cu');
 
       const addTraceInstanced = (segs: typeof traceSegs, mat: THREE.Material, yPos: number) => {
         if (segs.length === 0) return;
@@ -1718,56 +1633,36 @@ export const PcbBoardInspector3D: React.FC<PcbBoardInspector3DProps> = React.mem
       };
 
       addTraceInstanced(bcuSegs, contBcuMat, -(HALF_T + 0.015));
+      addTraceInstanced(fcuSegs, contFcuMat, HALF_T + 0.015);
 
-      // 2. Highlighted 3D Top Wire Jumpers (JMPx) on the traced net
-      const netJumpers = jumpers.filter((j) => j.netName === targetNet);
-      if (netJumpers.length > 0) {
-        const jmpSpanInst = new THREE.InstancedMesh(jumperSpanGeom, contFcuMat, netJumpers.length);
-        const jmpBarrelInst = new THREE.InstancedMesh(contViaBarrelGeom, contViaMat, netJumpers.length * 2);
-        const jmpBotRingInst = new THREE.InstancedMesh(contViaRingGeom, contViaMat, netJumpers.length * 2);
-        const jmpFilletInst = new THREE.InstancedMesh(contFilletGlowGeom, contViaMat, netJumpers.length * 2);
-        netJumpers.forEach((j, idx) => {
-          const x1 = toWorldX(j.x1);
-          const z1 = toWorldZ(j.y1);
-          const x2 = toWorldX(j.x2);
-          const z2 = toWorldZ(j.y2);
-          const dx = x2 - x1;
-          const dz = z2 - z1;
-          const len = Math.max(0.02, Math.hypot(dx, dz));
-          _dummy.position.set((x1 + x2) / 2, HALF_T + 0.095, (z1 + z2) / 2);
-          _dummy.rotation.set(0, -Math.atan2(dz, dx), 0);
-          _dummy.scale.set(len, 0.072, 0.072);
+      // 2. Highlighted 3D Plated Vias bridging F.Cu <-> B.Cu on the traced net
+      const netVias = vias.filter((v) => v.netName === targetNet);
+      if (netVias.length > 0) {
+        const viaBarrelInst = new THREE.InstancedMesh(contViaBarrelGeom, contViaMat, netVias.length);
+        const viaTopRingInst = new THREE.InstancedMesh(contViaRingGeom, contViaMat, netVias.length);
+        const viaBotRingInst = new THREE.InstancedMesh(contViaRingGeom, contViaMat, netVias.length);
+        netVias.forEach((v, idx) => {
+          const vx = toWorldX(v.x);
+          const vz = toWorldZ(v.y);
+          _dummy.rotation.set(0, 0, 0);
+          _dummy.scale.set(1, 1, 1);
+          _dummy.position.set(vx, 0, vz);
           _dummy.updateMatrix();
-          jmpSpanInst.setMatrixAt(idx, _dummy.matrix);
+          viaBarrelInst.setMatrixAt(idx, _dummy.matrix);
 
-          const endPts: Array<[number, number]> = [
-            [x1, z1],
-            [x2, z2],
-          ];
-          endPts.forEach(([ex, ez], eIdx) => {
-            const outIdx = idx * 2 + eIdx;
-            _dummy.rotation.set(0, 0, 0);
-            _dummy.scale.set(1, 1, 1);
-            _dummy.position.set(ex, 0.02, ez);
-            _dummy.updateMatrix();
-            jmpBarrelInst.setMatrixAt(outIdx, _dummy.matrix);
+          _dummy.scale.set(1.2, 1, 1.2);
+          _dummy.position.set(vx, HALF_T + 0.022, vz);
+          _dummy.updateMatrix();
+          viaTopRingInst.setMatrixAt(idx, _dummy.matrix);
 
-            _dummy.position.set(ex, -(HALF_T + 0.022), ez);
-            _dummy.scale.set(1.3, 1, 1.3);
-            _dummy.updateMatrix();
-            jmpBotRingInst.setMatrixAt(outIdx, _dummy.matrix);
-
-            _dummy.position.set(ex, -(HALF_T + 0.052), ez);
-            _dummy.scale.set(1.05, 1.05, 1.05);
-            _dummy.updateMatrix();
-            jmpFilletInst.setMatrixAt(outIdx, _dummy.matrix);
-          });
+          _dummy.position.set(vx, -(HALF_T + 0.022), vz);
+          _dummy.updateMatrix();
+          viaBotRingInst.setMatrixAt(idx, _dummy.matrix);
         });
-        jmpSpanInst.instanceMatrix.needsUpdate = true;
-        jmpBarrelInst.instanceMatrix.needsUpdate = true;
-        jmpBotRingInst.instanceMatrix.needsUpdate = true;
-        jmpFilletInst.instanceMatrix.needsUpdate = true;
-        continuityGroup.add(jmpSpanInst, jmpBarrelInst, jmpBotRingInst, jmpFilletInst);
+        viaBarrelInst.instanceMatrix.needsUpdate = true;
+        viaTopRingInst.instanceMatrix.needsUpdate = true;
+        viaBotRingInst.instanceMatrix.needsUpdate = true;
+        continuityGroup.add(viaBarrelInst, viaTopRingInst, viaBotRingInst);
       }
 
       // 3. Connected THT pads (top & bottom glowing rings, through-board pin barrels, back solder cones)
@@ -1859,17 +1754,17 @@ export const PcbBoardInspector3D: React.FC<PcbBoardInspector3DProps> = React.mem
     const updateMaterialsAndTraces = () => {
       const { state: st, signals: sig, showTraces: trOn, tracedNet: tn } = propsRef.current;
 
-      // Update live 3D B.Cu copper traces (1-layer bottom-only)
+      // Update live 3D 2-layer copper traces (F.Cu + B.Cu)
       for (let i = 0; i < traceSegs.length; i++) {
         const seg = traceSegs[i];
         if (tn && tn.netName) {
           if (seg.netName === tn.netName) {
-            _color.setHex(0x60a5fa);
+            _color.setHex(seg.layer === 'F.Cu' ? 0x38bdf8 : 0x60a5fa);
           } else {
             _color.setHex(0x142618);
           }
         } else if (!trOn) {
-          _color.setHex(0x26522e);
+          _color.setHex(seg.layer === 'F.Cu' ? 0x2f683a : 0x26522e);
         } else {
           const s = getNetSignal(seg.netName, st, sig);
           if (s === 'HIGH') _color.setHex(0xdc2626);
@@ -1884,25 +1779,6 @@ export const PcbBoardInspector3D: React.FC<PcbBoardInspector3DProps> = React.mem
       if (traceInstanced.instanceColor) traceInstanced.instanceColor.needsUpdate = true;
       if (traceJointInstanced.instanceColor) traceJointInstanced.instanceColor.needsUpdate = true;
 
-      // Update live 3D Top Wire Jumpers (JMP1..JMPN)
-      if (jumpers.length > 0) {
-        for (let i = 0; i < jumpers.length; i++) {
-          const jmp = jumpers[i];
-          if (tn && tn.netName) {
-            _color.setHex(jmp.netName === tn.netName ? 0x22d3ee : 0x334155);
-          } else if (!trOn) {
-            _color.setHex(0xcbd5e1);
-          } else {
-            const s = getNetSignal(jmp.netName, st, sig);
-            if (s === 'HIGH') _color.setHex(0xef4444);
-            else if (s === 'LOW') _color.setHex(0x3b82f6);
-            else if (s === 'CLK') _color.setHex(0xfacc15);
-            else _color.setHex(0x94a3b8);
-          }
-          jumperSpanInstanced.setColorAt(i, _color);
-        }
-        if (jumperSpanInstanced.instanceColor) jumperSpanInstanced.instanceColor.needsUpdate = true;
-      }
       syncContinuityOverlay();
 
       // Update 7-Segment displays DS1, DS2, DS3 (pure vivid red/green when ON, deep charcoal when OFF)
@@ -2160,20 +2036,17 @@ export const PcbBoardInspector3D: React.FC<PcbBoardInspector3DProps> = React.mem
                 ? `Click to trace net · ${getNetDetail(feat.netName, propsRef.current.state)}`
                 : 'Unconnected (NC) pin · Click to verify open circuit',
             });
-          } else if (feat.jumper) {
-            const j = feat.jumper;
-            const d1 = Math.hypot(j.x1 - hitMmX, j.y1 - hitMmY);
-            const d2 = Math.hypot(j.x2 - hitMmX, j.y2 - hitMmY);
-            setHoverReticlePos(d1 <= d2 ? j.x1 : j.x2, d1 <= d2 ? j.y1 : j.y2);
+          } else if (feat.via) {
+            setHoverReticlePos(feat.via.x, feat.via.y);
             propsRef.current.onProbeChange({
-              net: `${j.id} · ${feat.netName} (Top Wire Jumper)`,
+              net: `Via · ${feat.netName} (F.Cu ↔ B.Cu)`,
               signal: getNetSignal(feat.netName, propsRef.current.state, propsRef.current.signals),
-              detail: `Click to trace net · 22AWG insulated wire bridge · ${getNetDetail(feat.netName, propsRef.current.state)}`,
+              detail: `Click to trace net · Plated through-hole via · ${getNetDetail(feat.netName, propsRef.current.state)}`,
             });
           } else {
             setHoverReticlePos(null, null);
             propsRef.current.onProbeChange({
-              net: `${feat.netName} (B.Cu)`,
+              net: `${feat.netName} (${feat.layer || (isBack ? 'B.Cu' : 'F.Cu')})`,
               signal: getNetSignal(feat.netName, propsRef.current.state, propsRef.current.signals),
               detail: `Click to trace net · ${getNetDetail(feat.netName, propsRef.current.state)}`,
             });
@@ -2182,9 +2055,9 @@ export const PcbBoardInspector3D: React.FC<PcbBoardInspector3DProps> = React.mem
           setHoverReticlePos(null, null);
           renderer.domElement.style.cursor = 'crosshair';
           propsRef.current.onProbeChange({
-            net: isBack ? 'B.Cu (Continuity Probe)' : 'Top Component & Jumper Side',
+            net: isBack ? 'B.Cu (Continuity Probe)' : 'F.Cu (Continuity Probe)',
             signal: propsRef.current.state.powerOn ? 'LOW' : 'OFF',
-            detail: `Hover any IC pin, B.Cu pad, jumper, or trace to probe · X=${hitMmX.toFixed(1)}mm, Y=${hitMmY.toFixed(1)}mm`,
+            detail: `Hover any IC pin, PTH pad, via, or F.Cu/B.Cu trace to probe · X=${hitMmX.toFixed(1)}mm, Y=${hitMmY.toFixed(1)}mm`,
           });
         }
         return;
@@ -2212,21 +2085,18 @@ export const PcbBoardInspector3D: React.FC<PcbBoardInspector3DProps> = React.mem
           getComponentDetail(data.comp, propsRef.current.state, propsRef.current.signals)
         );
       } else if (data.isBackBoard) {
-        // Convert world hit point back to PCB mm coordinates to find nearest B.Cu trace, jumper pad, or solder fillet
+        // Convert world hit point back to PCB mm coordinates to find nearest B.Cu trace, via, or solder fillet
         const hitMmX = first.point.x / MM + BOARD_W_MM / 2;
         const hitMmY = first.point.z / MM + BOARD_H_MM / 2;
         const feat = pickNearestNetFeature(hitMmX, hitMmY, pinPads, routeGeom.vias, routeGeom.segments, 'B.Cu', routeGeom.jumpers);
 
-        if (feat?.jumper) {
-          const j = feat.jumper;
-          const d1 = Math.hypot(j.x1 - hitMmX, j.y1 - hitMmY);
-          const d2 = Math.hypot(j.x2 - hitMmX, j.y2 - hitMmY);
-          setHoverReticlePos(d1 <= d2 ? j.x1 : j.x2, d1 <= d2 ? j.y1 : j.y2);
+        if (feat?.via) {
+          setHoverReticlePos(feat.via.x, feat.via.y);
           renderer.domElement.style.cursor = 'pointer';
           propsRef.current.onProbeChange({
-            net: `${j.id} · ${feat.netName} (Jumper Pad)`,
+            net: `Via · ${feat.netName} (F.Cu ↔ B.Cu)`,
             signal: getNetSignal(feat.netName, propsRef.current.state, propsRef.current.signals),
-            detail: `Click to trace · 1.60mm non-PTH jumper solder pad · ${getNetDetail(feat.netName, propsRef.current.state)}`,
+            detail: `Click to trace · Plated via · ${getNetDetail(feat.netName, propsRef.current.state)}`,
           });
           return;
         }
@@ -2456,8 +2326,8 @@ export const PcbBoardInspector3D: React.FC<PcbBoardInspector3DProps> = React.mem
         requestRender();
       },
       updateBoardTextures: (showLbl: boolean) => {
-        const nextTop = createPcbMaskTexture('top', components, routeGeom.segments, routeGeom.jumpers, showLbl, maxAniso, maskTexWidth);
-        const nextBot = createPcbMaskTexture('bottom', components, routeGeom.segments, routeGeom.jumpers, showLbl, maxAniso, maskTexWidth);
+        const nextTop = createPcbMaskTexture('top', components, routeGeom.segments, routeGeom.vias, showLbl, maxAniso, maskTexWidth);
+        const nextBot = createPcbMaskTexture('bottom', components, routeGeom.segments, routeGeom.vias, showLbl, maxAniso, maskTexWidth);
         topMaskMat.map = nextTop;
         topMaskMat.needsUpdate = true;
         botMaskMat.map = nextBot;
@@ -2553,7 +2423,7 @@ export const PcbBoardInspector3D: React.FC<PcbBoardInspector3DProps> = React.mem
   const isLightStage = backdrop === 'blueprint';
 
   const presetItems: Array<{ id: CameraPreset; labelEn: string; shortEn: string; labelAr: string; shortAr: string }> = [
-    { id: 'front', labelEn: 'Top (Jumpers)', shortEn: 'Top', labelAr: 'الأعلى (الوصلات)', shortAr: 'الأعلى' },
+    { id: 'front', labelEn: 'Top (F.Cu)', shortEn: 'Top', labelAr: 'الأعلى (F.Cu)', shortAr: 'الأعلى' },
     { id: 'back', labelEn: 'Back (B.Cu & Solder)', shortEn: 'Back', labelAr: 'الخلف (النحاس)', shortAr: 'الخلف' },
     { id: 'iso', labelEn: 'Iso 45°', shortEn: 'Iso', labelAr: 'منظور 45°', shortAr: 'منظور' },
     { id: 'edge', labelEn: 'FR-4 Edge', shortEn: 'Edge', labelAr: 'الحافة', shortAr: 'الحافة' },

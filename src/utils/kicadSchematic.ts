@@ -4,7 +4,7 @@ import { buildKicadSingleLayerNetData, buildPlacedComponents, PlacedComponent } 
  * KiCad 8/9 Simulation-Ready Schematic (.kicad_sch), XSPICE/ngspice Model Library (.lib),
  * and Pre-Configured Simulator Workbook (.wbk) Generator.
  *
- * Strictly 100% pin-to-net parity with the 1-Layer Bottom-Only (B.Cu + JMP1..N) PCB.
+ * Strictly 100% pin-to-net parity with the 2-Layer Plated (F.Cu + B.Cu + Vias) PCB.
  */
 
 const ROOT_SCH_UUID = '7b2a4e10-9c3d-4f81-a6e2-01003d5c0001';
@@ -1208,10 +1208,10 @@ ${pinUuids}
     });
   }
 
-  // 2B. Place ALL Top Wire Jumpers (JMP1..JMPN) into Stage 6 so schematic <-> PCB 1-layer netlist matches 100%
+  // 2B. Legacy wire jumpers (0 when routed cleanly in 2-layer F.Cu + B.Cu copper)
   const jmpTotal = netData.jumperNets.length;
-  const jmpCols = Math.max(4, Math.ceil(jmpTotal / 24));
-  const jmpRows = Math.max(1, Math.ceil(jmpTotal / jmpCols));
+  const jmpCols = Math.max(4, Math.ceil(Math.max(1, jmpTotal) / 24));
+  const jmpRows = Math.max(1, Math.ceil(Math.max(1, jmpTotal) / jmpCols));
   const jmpZoneX1 = 825.5;
   const jmpColPitch = 53.34;
   const jmpRowPitch = 20.32;
@@ -1249,7 +1249,9 @@ ${pinUuids}
     { x1: 307.34, y1: 276.86, x2: 571.5, y2: 546.1, title: 'STAGE 3B — DIRECTION CONTROL, 101/999 BOUNDARY INTERLOCK & 1us PULSE STRETCHERS' },
     { x1: 581.66, y1: 35.56, x2: 812.8, y2: 431.8, title: 'STAGE 4 — 3x 74HC4511 DECODERS, 21x 330R & 3x 5161AS 7-SEGMENT DISPLAYS' },
     { x1: 581.66, y1: 441.96, x2: 812.8, y2: 546.1, title: 'STAGE 5 — 12x 100nF LOCAL IC DECOUPLING CAPACITORS (C9–C20) & NGSPICE GUIDE' },
-    { x1: jmpZoneX1, y1: 35.56, x2: jmpZoneX2, y2: 546.1, title: `STAGE 6 — 1-LAYER TOP WIRE JUMPERS (JMP1–JMP${jmpTotal}, 0.001 OHM SPICE BRIDGES)` },
+    ...(jmpTotal > 0
+      ? [{ x1: jmpZoneX1, y1: 35.56, x2: jmpZoneX2, y2: 546.1, title: `STAGE 6 — WIRE JUMPERS (JMP1–JMP${jmpTotal})` }]
+      : []),
   ];
 
   const zoneGraphics = zones

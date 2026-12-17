@@ -260,19 +260,19 @@ const REFERENCE_BLUEPRINTS: ReferenceEntry[] = [
     code: 'CAD-01',
     titleEn: 'logicbench_0_100_3d.kicad_sch — Master Multi-Stage Electrical Schematic (A0)',
     titleAr: 'مخطط الدائرة الكهربائية الكامل (KiCad 8/9 Schematic)',
-    sourceEn: 'Project Export Bundle · Stages 1–6 (Power, Clock Mux, Counters, Interlock, Drivers, Top Jumpers)',
-    sourceAr: 'ملف التصدير الهندسي · المراحل 1–6 شاملةً التوصيلات العلوية',
-    noteEn: 'Contains every net node, pin number, IC power pin decoupling pair (C9–C20), unused gate tie-off, and explicit top-wire jumper connection.',
-    noteAr: 'يضم جميع أسماء الشبكات وأرقام الأطراف ومكثفات العزل وربط الأطراف الفائضة والوصلات العلوية.',
+    sourceEn: 'Project Export Bundle · Stages 1–5 (Power, Clock Mux, Counters, Interlock, Drivers, Decoupling)',
+    sourceAr: 'ملف التصدير الهندسي · المراحل 1–5 شاملةً التغذية والعزل',
+    noteEn: 'Contains every net node, pin number, IC power pin decoupling pair (C9–C20), and unused gate tie-off with 100% netlist parity to the 2-layer PCB.',
+    noteAr: 'يضم جميع أسماء الشبكات وأرقام الأطراف ومكثفات العزل وربط الأطراف الفائضة بتطابق تام مع اللوحة ثنائية الطبقات.',
   },
   {
     code: 'CAD-02',
-    titleEn: 'logicbench_0_100_3d.kicad_pcb — 180 × 125 mm 1-Layer Bottom-Copper PCB Blueprint',
-    titleAr: 'مخطط لوحة الدوائر المطبوعة أحادية الطبقة (180 × 125 مم)',
-    sourceEn: 'KiCad 8/9 Board Layout (logicbench_0_100_3d.kicad_pro DRC Rules)',
-    sourceAr: 'تصميم المسارات النحاسية السفلية بدون ثقوب مطلية (B.Cu Only)',
-    noteEn: '100% routed single-layer B.Cu copper layout (0 F.Cu tracks, 0 vias, ≥ 0.60 mm trace widths, full B.Cu GND copper zone, and 112 top wire jumpers) ready for local chemical etching or CNC.',
-    noteAr: 'مسارات نحاس سفلية بالكامل (صفر ثقوب مطلية، عروض ≥ 0.60 مم، مستوى أرضي سفلي، و112 وصلة سلك علوية) جاهزة للتصنيع المحلي.',
+    titleEn: 'logicbench_0_100_3d.kicad_pcb — 180 × 125 mm 2-Layer Plated Copper PCB Blueprint',
+    titleAr: 'مخطط لوحة الدوائر المطبوعة ثنائية الطبقات (180 × 125 مم)',
+    sourceEn: 'KiCad 8/9 2-Layer Board Layout (F.Cu + B.Cu Plated Through-Hole)',
+    sourceAr: 'تصميم المسارات النحاسية على الطبقتين العلوية والسفلية (F.Cu + B.Cu)',
+    noteEn: '100% routed 2-layer FR-4 PCB (F.Cu + B.Cu tracks ≥ 0.60 mm, full B.Cu GND copper pour, plated vias, and 0 external wire jumpers) ready for standard PCB fabrication.',
+    noteAr: 'مسارات نحاس ثنائية الطبقات (F.Cu + B.Cu بعروض ≥ 0.60 مم، مستوى أرضي سفلي، ثقوب مطلية Vias، وصفر وصلات سلك خارجية) جاهزة للتصنيع القياسي.',
   },
   {
     code: 'CAD-03',
@@ -419,17 +419,17 @@ const DESIGN_RATIONALES: DesignRationaleItem[] = [
   {
     id: 'single-layer-pcb',
     chapter: 'ch01',
-    questionEn: 'Why use a 1-Layer Bottom Copper PCB (≥0.60 mm) + Top Wire Jumpers?',
-    questionAr: 'لماذا لوحة بنحاس سفلي فقط (≥0.60 مم) + وصلات سلك علوية بدل طبقتين؟',
-    tags: 'B.Cu Single-Layer · Top Jumpers',
+    questionEn: 'Why use a 2-Layer Plated Copper PCB (F.Cu + B.Cu, ≥0.60 mm) with Zero Wire Jumpers?',
+    questionAr: 'لماذا نستخدم لوحة ثنائية الطبقات مطلية (F.Cu + B.Cu، ≥0.60 مم) بدون أي وصلات سلك؟',
+    tags: 'F.Cu + B.Cu 2-Layer · Plated PTH',
     whyEn:
-      'Home/local chemical etching cannot plate copper inside drill holes (no PTH vias). Keeping all copper tracks wide (≥0.60 mm) on the bottom side lets you solder every part cleanly on one face while jumping crossovers on top with insulated wires.',
+      'Dual-sided copper with plated through-hole (PTH) pads and vias routes dense 74HC BCD counter buses cleanly under green solder mask without loose top-side jumper wires snagging switches or displays.',
     whyAr:
-      'التصنيع المحلي لا ينفّذ ثقوباً مطلية بالنحاس؛ لذا يُرسم كل النحاس بعرض آمن (≥0.60 مم) على الطبقة السفلية فقط مع تمرير التقاطعات فوق اللوحة بأسلاك معزولة.',
+      'النحاس ثنائي الطبقات مع الثقوب المطلية يتيح توجيه نواقل العدادات بكثافة وأمان تحت قناع اللحام الأخضر دون أي أسلاك خارجية تعيق المفاتيح أو الشاشات.',
     failEn:
-      'Without wide single-sided tracks or explicit top jumpers, hobby etched boards suffer hairline opens, lifted pads, or missed top-layer connections where sockets hide pins.',
+      'Without wide etched copper tracks (≥0.60 mm) and plated PTH barrels, high-pin-count DIP sockets suffer cold solder joints, lifted pads, or fragile exposed jumper wires.',
     failAr:
-      'بدون مسارات سفلية عريضة أو وصلات سلك علوية صريحة تتعرض اللوحات المحلية لانقطاع المسارات أو تلف الوسادات عند اللحام.',
+      'بدون مسارات نحاس عريضة وثقوب مطلية على الوجهين تتعرض قواعد الشرائح لضعف التثبيت أو انقطاع الأسلاك العلوية.',
     refs: ['J1', 'U4', 'U5', 'U6', 'DS1', 'DS2', 'DS3'],
   },
   {
@@ -793,12 +793,12 @@ const WALKTHROUGH_STEPS: WalkthroughStep[] = [
   },
   {
     num: '06',
-    titleEn: '1-Layer B.Cu KiCad Artwork & ngspice Export',
-    titleAr: 'ملفات KiCad أحادية الطبقة (B.Cu + وصلات السلك)',
+    titleEn: '2-Layer F.Cu + B.Cu KiCad Artwork & ngspice Export',
+    titleAr: 'ملفات KiCad ثنائية الطبقات (F.Cu + B.Cu)',
     descEn:
-      'Verify zero-DRC 180 × 125 mm bottom-only (B.Cu ≥ 0.60 mm) + top wire jumper routing for local non-PTH fabrication, inspect BOM/Gerbers, and download the complete KiCad 8 project bundle.',
+      'Verify zero-DRC 180 × 125 mm 2-layer plated (F.Cu + B.Cu ≥ 0.60 mm) routing with plated vias and zero wire jumpers, inspect BOM/Gerbers, and download the complete KiCad 8 project bundle.',
     descAr:
-      'راجع مسارات اللوحة أحادية الطبقة (180×125 mm بدون ثقوب مطلية وبعروض ≥ 0.60 mm مع وصلات سلك علوية) وصدّر حزمة مشروع KiCad الكاملة.',
+      'راجع مسارات اللوحة ثنائية الطبقات (180×125 mm مطلية بالكامل بعروض ≥ 0.60 mm بدون أسلاك خارجية) وصدّر حزمة مشروع KiCad الكاملة.',
     actionLabelEn: 'Open KiCad Export',
     actionLabelAr: 'افتح تصدير KiCad',
     scenario: 'open_kicad',
@@ -2003,7 +2003,7 @@ export const ProjectManualView: React.FC<ProjectManualViewProps> = ({
           className="print:hidden pt-3 border-t border-slate-200 dark:border-slate-800/80 flex flex-wrap items-center justify-between gap-2 text-xs font-mono tabular-nums text-slate-600 dark:text-slate-400"
         >
           <span className="text-slate-800 dark:text-slate-300">
-            180 × 125 mm · 1-Layer Bottom-Only (B.Cu ≥0.60mm) + Wire Jumpers · 85 THT Parts · 12 DIP ICs · 5.00V DC
+            180 × 125 mm · 2-Layer Plated Copper (F.Cu + B.Cu ≥0.60mm) · 85 THT Parts · 12 DIP ICs · 5.00V DC
           </span>
           <span className="text-slate-500 dark:text-slate-500">Doc. Rev 1.0</span>
         </div>
@@ -2026,7 +2026,7 @@ export const ProjectManualView: React.FC<ProjectManualViewProps> = ({
                   {isPureAr ? 'أبعاد اللوحة' : 'Board Footprint'}
                 </td>
                 <td className="py-1.5 px-2.5 text-slate-800 border-e border-slate-300 w-1/4" dir="ltr">
-                  180 × 125 mm (1-Layer B.Cu + Jumpers)
+                  180 × 125 mm (2-Layer F.Cu + B.Cu PTH)
                 </td>
                 <td className="py-1.5 px-2.5 font-semibold text-slate-900 border-e border-slate-300 w-1/4">
                   {isPureAr ? 'المكونات والشرائح' : 'Assembly BOM'}
@@ -2146,9 +2146,48 @@ export const ProjectManualView: React.FC<ProjectManualViewProps> = ({
           )}
         </div>
 
-        {/* Fig. 1.0: Whole-Board Black & White Annotated Blueprint (Beginning of Manual) */}
+        {/* Plate 1.0: Fabricated Hardware PCB Photograph (Assembled 2-Layer Board) */}
+        <figure className="print-avoid-break flex flex-col gap-3">
+          <div className="print-diagram border border-slate-300 dark:border-slate-700 bg-white rounded-[3px] p-3 flex flex-col gap-3">
+            <div
+              dir={isPureAr ? 'rtl' : 'ltr'}
+              className="flex flex-wrap items-baseline justify-between gap-2 pb-2 border-b border-slate-300 text-slate-900"
+            >
+              <span className={`text-xs font-semibold ${isPureAr ? 'font-arabic' : 'font-mono'}`}>
+                {isPureAr
+                  ? 'صورة اللوحة المطبوعة الفعلية (طبقتان نحاس F.Cu + B.Cu · تجميع عملي)'
+                  : 'FABRICATED HARDWARE PROTOTYPE — ASSEMBLED 2-LAYER GREEN PCB (TOP VIEW)'}
+              </span>
+              <span dir="ltr" className="text-[11px] font-mono text-slate-600 tabular-nums">
+                {isPureAr ? 'بدون أسلاك خارجية · TH-3/4260005' : 'Plated TH · Zero External Wires · TH-3/4260005'}
+              </span>
+            </div>
+
+            <div className="w-full max-w-[820px] mx-auto relative aspect-[1600/738] overflow-hidden rounded-[2px] border border-slate-200 bg-slate-100 print:max-w-full print:border-slate-400">
+              <img
+                src="/assets/aistudio/image_94470a37.png"
+                alt="Assembled 2-layer plated green PCB prototype of the 0/100 BCD Up/Down Counter (Muhammad Mahran TH-3/4260005)"
+                className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 -rotate-90 w-[46.125%] max-w-none h-auto block"
+              />
+            </div>
+          </div>
+
+          <figcaption className="text-xs text-slate-500 dark:text-slate-400 print-muted flex flex-wrap items-center justify-between gap-2">
+            {showEn && (
+              <span dir="ltr" className="font-mono">
+                Plate 1.0 — Physical fabricated and soldered 2-layer FR-4 PCB (socketed 74HC/NE555P ICs, 3× 5161AS 7-segment displays, tactile step/reset switches, and mode/direction selectors).
+              </span>
+            )}
+            {showAr && (
+              <span dir="rtl" className="font-arabic">
+                لوحة 1.0 — الصورة الواقعية للوحة الدوائر المطبوعة ثنائية الطبقات بعد التجميع واللحام، وتظهر فيها الشرائح المثبّتة على قواعد، وشاشات العرض الثلاثية 5161AS، وأزرار التحكم.
+              </span>
+            )}
+          </figcaption>
+        </figure>
+
+        {/* Fig. 1.0: Whole-Board Black & White Annotated Print Plate (Beginning of Manual) */}
         <FullBoardAnnotatedDiagram
-          onSpotlightRefs={onSpotlightRefs}
           showEn={showEn}
           showAr={showAr}
           isPureAr={isPureAr}
@@ -2300,8 +2339,8 @@ export const ProjectManualView: React.FC<ProjectManualViewProps> = ({
 
         <WhyRationaleSection
           chapterKey="ch01"
-          headingEn="Why Do We Use a Single-Layer B.Cu + Top Wire Jumper PCB?"
-          headingAr="لماذا اعتمدنا لوحة نحاس سفلية فقط (طبقة واحدة) مع وصلات سلك علوية؟"
+          headingEn="Why Do We Use a 2-Layer Plated F.Cu + B.Cu PCB?"
+          headingAr="لماذا اعتمدنا لوحة ثنائية الطبقات مطلية (F.Cu + B.Cu)؟"
           showEn={showEn}
           showAr={showAr}
           isPureAr={isPureAr}
@@ -3601,12 +3640,12 @@ export const ProjectManualView: React.FC<ProjectManualViewProps> = ({
         <div className="flex flex-col gap-2">
           {showEn && (
             <p dir="ltr" className="text-sm text-slate-700 dark:text-slate-300 print-muted leading-relaxed">
-              Hardware design, schematic capture, 1-layer bottom-copper PCB layout, lab assembly, and project documentation prepared by the Modern Academy engineering team ({PROJECT_CONTRIBUTORS.length} members).
+              Hardware design, schematic capture, 2-layer plated PCB layout, lab assembly, and project documentation prepared by the Modern Academy engineering team ({PROJECT_CONTRIBUTORS.length} members).
             </p>
           )}
           {showAr && (
             <p dir="rtl" className="text-sm text-slate-700 dark:text-slate-300 print-muted font-arabic leading-relaxed">
-              أسماء الطلاب المشاركين في تصميم الدائرة، رسم اللوحة أحادية الطبقة، التجميع العملي، وإعداد التقرير الهندسي لمشروع العدّاد الرقمي <span dir="ltr" className="tech-ltr">0/100 BCD</span> ({PROJECT_CONTRIBUTORS.length} مشاركين).
+              أسماء الطلاب المشاركين في تصميم الدائرة، رسم اللوحة ثنائية الطبقات، التجميع العملي، وإعداد التقرير الهندسي لمشروع العدّاد الرقمي <span dir="ltr" className="tech-ltr">0/100 BCD</span> ({PROJECT_CONTRIBUTORS.length} مشاركين).
             </p>
           )}
         </div>
@@ -3693,7 +3732,7 @@ export const ProjectManualView: React.FC<ProjectManualViewProps> = ({
             },
             {
               key: 'blueprints',
-              headingEn: '10.3 Project Schematic, 1-Layer PCB & Simulation Blueprints',
+              headingEn: '10.3 Project Schematic, 2-Layer PCB & Simulation Blueprints',
               headingAr: '10.3 مخططات الدائرة واللوحة المطبوعة وملفات المحاكاة',
               items: REFERENCE_BLUEPRINTS,
             },

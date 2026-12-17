@@ -545,7 +545,7 @@ export function generateBomCsv(): string {
 export function generateNetlistText(): string {
   const lines: string[] = [
     'LOGICBENCH 0-100 SYNCHRONOUS BCD UP/DOWN COUNTER — PIN-BY-PIN NETLIST (REV B · PCB-READY)',
-    'Power: 5V DC Regulated (F1 500mA PPTC + D3 1N5819) | Logic: 74HC CMOS | Board: 180x125mm 1-Layer Bottom-Only (B.Cu >=0.60mm) + Wire Jumpers FR-4',
+    'Power: 5V DC Regulated (F1 500mA PPTC + D3 1N5819) | Logic: 74HC CMOS | Board: 180x125mm 2-Layer Plated Copper (F.Cu + B.Cu >=0.60mm) FR-4',
     '========================================================================================',
     '',
   ];

@@ -73,7 +73,7 @@ function renderFootprintSexpr(
     const netName = padNetNames?.get(`${comp.ref}:${lp.pin}`) ?? comp.pins[lp.pin] ?? '';
     const netId = nets.get(netName) ?? 0;
     const netLine = netId > 0 ? ` (net ${netId} "${netName}")` : '';
-    return `    (pad "${lp.pin}" thru_hole ${lp.shape} (at ${lp.lx.toFixed(3)} ${lp.ly.toFixed(3)}) (size ${lp.size.toFixed(2)} ${lp.size.toFixed(2)}) (drill ${lp.drill.toFixed(2)}) (layers "B.Cu" "B.Mask")${netLine} (uuid "${uuid(`pad-${comp.ref}-${lp.pin}`)}"))`;
+    return `    (pad "${lp.pin}" thru_hole ${lp.shape} (at ${lp.lx.toFixed(3)} ${lp.ly.toFixed(3)}) (size ${lp.size.toFixed(2)} ${lp.size.toFixed(2)}) (drill ${lp.drill.toFixed(2)}) (layers "*.Cu" "*.Mask")${netLine} (uuid "${uuid(`pad-${comp.ref}-${lp.pin}`)}"))`;
   });
 
   // Clean non-overlapping F.CrtYd + F.SilkS/F.Fab outlines (keeps F.SilkS clear of pads)
@@ -226,7 +226,7 @@ function renderJumperFootprintSexpr(
   )`;
 }
 
-/** Generates a 100% routed, DRC-verified KiCad 8/9 1-Layer Bottom-Only (B.Cu) + Top Wire Jumpers .kicad_pcb file */
+/** Generates a 100% routed, DRC-verified KiCad 8/9 2-Layer (F.Cu + B.Cu + Plated Vias) .kicad_pcb file */
 export function generateKicadPcb(options?: { include3dModels?: boolean }): string {
   const include3dModels = options?.include3dModels ?? true;
   const uuid = createUuidGenerator();
@@ -258,14 +258,18 @@ export function generateKicadPcb(options?: { include3dModels?: boolean }): strin
     (property "Value" "M3" (at 0 4.1 0) (layer "F.Fab") (hide yes) (uuid "${uuid(`mhval-${i}`)}") (effects (font (size 0.8 0.8) (thickness 0.12))))
     (attr through_hole board_only exclude_from_pos_files exclude_from_bom)
     (fp_circle (center 0 0) (end 3.3 0) (stroke (width 0.05) (type solid)) (fill none) (layer "F.CrtYd") (uuid "${uuid(`mhcrtyd-${i}`)}"))
-    (pad "1" thru_hole circle (at 0 0) (size 6.0 6.0) (drill 3.2) (layers "B.Cu" "B.Mask") (net ${hNetId} "${hNetName}") (uuid "${uuid(`mhpad-${i}`)}"))
+    (pad "1" thru_hole circle (at 0 0) (size 6.0 6.0) (drill 3.2) (layers "*.Cu" "*.Mask") (net ${hNetId} "${hNetName}") (uuid "${uuid(`mhpad-${i}`)}"))
   )`;
   }).join('\n');
+
+  const viaLines = routed.vias
+    .map((v, i) => `  (via (at ${v.x.toFixed(3)} ${v.y.toFixed(3)}) (size ${v.size.toFixed(2)}) (drill ${v.drill.toFixed(2)}) (layers "F.Cu" "B.Cu") (net ${v.netId}) (uuid "${uuid(`via-${i}`)}"))`)
+    .join('\n');
 
   const segLines = routed.segments
     .map((s, i) => {
       const segNetId = netData.segmentNetIds[i] ?? s.netId;
-      return `  (segment (start ${s.x1.toFixed(3)} ${s.y1.toFixed(3)}) (end ${s.x2.toFixed(3)} ${s.y2.toFixed(3)}) (width ${s.width.toFixed(2)}) (layer "B.Cu") (net ${segNetId}) (uuid "${uuid(`seg-${i}`)}"))`;
+      return `  (segment (start ${s.x1.toFixed(3)} ${s.y1.toFixed(3)}) (end ${s.x2.toFixed(3)} ${s.y2.toFixed(3)}) (width ${s.width.toFixed(2)}) (layer "${s.layer}") (net ${segNetId}) (uuid "${uuid(`seg-${i}`)}"))`;
     })
     .join('\n');
 
@@ -279,11 +283,11 @@ export function generateKicadPcb(options?: { include3dModels?: boolean }): strin
   )
   (paper "A4")
   (title_block
-    (title "LogicBench 0-100 Synchronous BCD Up/Down Counter (1-Layer B.Cu + Jumpers)")
+    (title "LogicBench 0-100 Synchronous BCD Up/Down Counter (2-Layer F.Cu + B.Cu)")
     (date "2026-12-06")
-    (rev "C-1L")
-    (comment 1 "5V DC Discrete 74HC CMOS | 180x127mm 1-Layer Bottom-Only (B.Cu >=0.60mm) + ${routed.jumpers.length} Top Wire Jumpers")
-    (comment 2 "${include3dModels ? "Press 'B' to fill B.Cu GND pour, then Alt+3 (View -> 3D Viewer) for 3D preview & local non-PTH etching" : "Press 'B' in KiCad PCB Editor to fill the B.Cu GND copper pour before Gerber/toner-transfer plot"}")
+    (rev "C-2L")
+    (comment 1 "5V DC Discrete 74HC CMOS | 180x125mm 2-Layer Plated Copper (F.Cu + B.Cu >=0.60mm, ${routed.vias.length} vias, 0 wire jumpers)")
+    (comment 2 "${include3dModels ? "Press 'B' to fill B.Cu GND pour, then Alt+3 (View -> 3D Viewer) for 3D preview & Gerber export" : "Press 'B' in KiCad PCB Editor to fill the B.Cu GND copper pour before Gerber plot"}")
   )
   (layers
     (0 "F.Cu" signal)
@@ -308,10 +312,9 @@ export function generateKicadPcb(options?: { include3dModels?: boolean }): strin
   )
 ${netLines.join('\n')}
   (gr_rect (start 0.00 0.00) (end ${BOARD_W_MM.toFixed(2)} ${BOARD_H_MM.toFixed(2)}) (stroke (width 0.15) (type solid)) (fill none) (layer "Edge.Cuts") (uuid "${uuid('board-outline')}"))
-  (gr_text "0/100 BCD COUNTER . MUHAMMAD MAHRAN (TH-3/4260005) . 1-LAYER B.Cu" (at 90.00 4.50 0) (layer "F.SilkS") (uuid "${uuid('board-title')}") (effects (font (size 1.6 1.6) (thickness 0.25))))
+  (gr_text "0/100 BCD COUNTER . MUHAMMAD MAHRAN (TH-3/4260005) . 2-LAYER F.Cu+B.Cu" (at 90.00 4.50 0) (layer "F.SilkS") (uuid "${uuid('board-title')}") (effects (font (size 1.6 1.6) (thickness 0.25))))
 ${holes}
-${fpLines}
-${jmpLines}
+${fpLines}${jmpLines ? '\n' + jmpLines : ''}${viaLines ? '\n' + viaLines : ''}
 ${segLines}
   (zone
     (net 1)
@@ -449,7 +452,7 @@ export function generateKicadNetlist(): string {
   (design
     (source "logicbench_0_100_3d.kicad_sch")
     (date "2026-12-06")
-    (tool "LogicBench EDA 8.0 (1-Layer B.Cu Edition)")
+    (tool "LogicBench EDA 8.0 (2-Layer F.Cu + B.Cu Edition)")
   )
   (components
 ${compXml}
@@ -508,25 +511,26 @@ export function generateJlcpcbBomCsv(): string {
 
 export function generateKicadReadme(): string {
   const r = routePcbBoard();
-  return `LOGICBENCH 0-100 SYNCHRONOUS BCD UP/DOWN COUNTER — KICAD 8/9 1-LAYER LOCAL FAB (REV C-1L)
+  const fcuCount = r.segments.filter((s) => s.layer === 'F.Cu').length;
+  const bcuCount = r.segments.length - fcuCount;
+  return `LOGICBENCH 0-100 SYNCHRONOUS BCD UP/DOWN COUNTER — KICAD 8/9 2-LAYER PTH FAB (REV C-2L)
 ================================================================================================
 
-SINGLE-LAYER LOCAL ETCHING SPECIFICATIONS (EGYPTIAN NON-PTH FAB COMPATIBLE):
-  - Dimensions: ${BOARD_W_MM.toFixed(1)} x ${BOARD_H_MM.toFixed(1)} mm (1-Layer Bottom-Only FR-4 / Phenolic, 1.6mm thickness)
-  - Copper Layers: Strictly B.Cu ONLY (0 F.Cu traces, 0 plated vias)
-  - Track Width & Clearance: >= 0.60 mm signals (0.65 mm VCC), >= 0.60 mm copper/pad/pour clearance
-  - Drill Holes & Pads: >= 0.80 mm drills (0.85 mm jumpers), 1.60 mm+ B.Cu solder pads (no PTH required)
-  - Components & Jumpers: 85 through-hole parts + ${r.jumpers.length} insulated/tinned Top Wire Jumpers (JMP1..JMP${r.jumpers.length}) + 4x M3 mounting holes
-  - Auto-Routed Geometry: ${r.segments.length} B.Cu segments, ${r.jumpers.length} Top Wire Jumpers, ${r.routedConnections}/${r.totalConnections} routed (${r.unroutedConnections.length} unrouted)
-  - Automated DRC Audit: ${r.drcSummary.padShorts} pad shorts, ${r.drcSummary.trackPadClearanceErrors} track-pad errors, ${r.drcSummary.trackTrackClearanceErrors} track-track errors, ${r.drcSummary.jumperClearanceErrors} jumper errors, ${r.drcSummary.smallDrillErrors} small drill errors
+DOUBLE-SIDED PLATED PCB SPECIFICATIONS (2-LAYER F.Cu + B.Cu):
+  - Dimensions: ${BOARD_W_MM.toFixed(1)} x ${BOARD_H_MM.toFixed(1)} mm (2-Layer FR-4 with green solder mask, 1.6mm thickness)
+  - Copper Layers: Dual F.Cu (top) + B.Cu (bottom + GND pour) connected via ${r.vias.length} plated vias (0 wire jumpers)
+  - Track Width & Clearance: >= 0.60 mm signals (0.65 mm VCC), >= 0.60 mm copper/pad/via/pour clearance
+  - Drill Holes & Pads: >= 0.80 mm component drills (0.65 mm via drills), plated through-hole pads
+  - Components: 85 through-hole parts + 4x M3 mounting holes (0 external jumper wires)
+  - Auto-Routed Geometry: ${bcuCount} B.Cu + ${fcuCount} F.Cu segments (${r.vias.length} vias), ${r.routedConnections}/${r.totalConnections} routed (${r.unroutedConnections.length} unrouted)
+  - Automated DRC Audit: ${r.drcSummary.padShorts} pad shorts, ${r.drcSummary.trackPadClearanceErrors} track-pad errors, ${r.drcSummary.trackTrackClearanceErrors} track-track errors, ${r.drcSummary.viaClearanceErrors} via errors, ${r.drcSummary.smallDrillErrors} small drill errors
 
 OPEN & MANUFACTURE IN KICAD 8 / KICAD 9:
   1. Unzip all files into a single folder.
   2. Open 'logicbench_0_100_3d.kicad_pro' in KiCad, then open 'logicbench_0_100_3d.kicad_pcb'.
   3. Press 'B' to fill the B.Cu GND copper pour zone (0.60 mm clearance).
   4. Run Inspect -> Design Rules Checker (DRC) -> Run DRC (verify 0 errors & 0 unconnected items).
-  5. Plot B.Cu + B.Mask + F.SilkS + Edge.Cuts Gerbers & Excellon Drill files for local CNC/etching fabrication,
-     then install JMP1..JMP${r.jumpers.length} bare tinned/insulated wire bridges on the top component side.
+  5. Plot F.Cu, B.Cu, F.Mask, B.Mask, F.SilkS, Edge.Cuts Gerbers & Excellon Drill files for 2-layer PCB fabrication.
 `;
 }
 
@@ -644,18 +648,19 @@ export function triggerFileDownload(filename: string, content: string | Blob, mi
 
 export function generateKicad3dReadme(): string {
   const r = routePcbBoard();
-  return `BCD COUNTER PROJECT (0–100) — KICAD 8/9 1-LAYER B.Cu + 3D & NGSPICE EDITION (REV C-1L)
+  const fcuCount = r.segments.filter((s) => s.layer === 'F.Cu').length;
+  const bcuCount = r.segments.length - fcuCount;
+  return `BCD COUNTER PROJECT (0–100) — KICAD 8/9 2-LAYER F.Cu + B.Cu + 3D & NGSPICE EDITION (REV C-2L)
 Author: Muhammad Mahran (TH-3)
 ================================================================================================
 
-100% ROUTED SINGLE-LAYER (B.Cu ONLY) NON-PTH PCB + NATIVE 3D MODELS + NGSPICE SIMULATION:
-  - Copper Routing: ${BOARD_W_MM.toFixed(1)} x ${BOARD_H_MM.toFixed(1)} mm 1-Layer Bottom-Only B.Cu board (${r.segments.length} B.Cu tracks >=0.60mm, ${r.jumpers.length} Top Wire Jumpers JMP1..JMP${r.jumpers.length}, 0 vias, ${r.unroutedConnections.length} unrouted, 0 DRC errors)
-  - Non-PTH Local Fab Compliant: All tracks >=0.60mm, clearances >=0.60mm, drills >=0.80mm, single B.Cu copper layer.
+100% ROUTED 2-LAYER (F.Cu + B.Cu) PLATED PCB + NATIVE 3D MODELS + NGSPICE SIMULATION:
+  - Copper Routing: ${BOARD_W_MM.toFixed(1)} x ${BOARD_H_MM.toFixed(1)} mm 2-Layer F.Cu + B.Cu board (${bcuCount} B.Cu + ${fcuCount} F.Cu tracks >=0.60mm, ${r.vias.length} plated vias, 0 wire jumpers, ${r.unroutedConnections.length} unrouted, 0 DRC errors)
   - Built-In KiCad 3D Library: All 85 component footprints link directly to KiCad's official \${KICAD8_3DMODEL_DIR}
     library (automatically resolved in KiCad 8 and KiCad 9 with zero external folder setup).
   - Full Simulation-Ready Schematic:
-    * logicbench_0_100_3d.kicad_sch — Complete A0 schematic (Stages 1-5 + Stage 6 Top Wire Jumpers) with 100% netlist parity to PCB
-    * logicbench_0_100_3d.lib       — Pure ngspice + XSPICE behavioral models (incl. 1mOhm wire jumpers)
+    * logicbench_0_100_3d.kicad_sch — Complete A0 schematic (Stages 1-5) with 100% netlist parity to PCB
+    * logicbench_0_100_3d.lib       — Pure ngspice + XSPICE behavioral models
     * logicbench_0_100_3d.wbk       — Pre-configured KiCad Simulator workbook (.tran 2m 15 uic)
 
 HOW TO SIMULATE THE COUNTER IN KICAD 8 / KICAD 9:
@@ -667,12 +672,12 @@ HOW TO SIMULATE THE COUNTER IN KICAD 8 / KICAD 9:
   5. To test DOWN counting (000 -> 100 -> 099...), double-click SW3 in the schematic and change its
      hidden Sim.Name property from 'SW_SPDT_POS1' to 'SW_SPDT_POS3', then re-run the simulator.
 
-HOW TO VIEW IN 3D & EXPORT FOR LOCAL NON-PTH FABRICATION:
+HOW TO VIEW IN 3D & EXPORT FOR 2-LAYER PCB FABRICATION:
   1. Open 'logicbench_0_100_3d.kicad_pcb' from the project manager.
   2. Press 'B' in the PCB Editor to fill the B.Cu GND copper pour zone (0.60mm clearance).
   3. Click 'Inspect -> Design Rules Checker' to confirm 0 Errors & 0 Unconnected Items.
-  4. Click 'View -> 3D Viewer' (or press Alt+3) to inspect every 3D IC, 7-segment display, switch, and wire jumper position.
-  5. Plot only B.Cu, B.Mask, F.SilkS, Edge.Cuts + Excellon Drill for single-sided local fabrication in Egypt.
+  4. Click 'View -> 3D Viewer' (or press Alt+3) to inspect every 3D IC, 7-segment display, switch, and copper trace.
+  5. Plot F.Cu, B.Cu, F.Mask, B.Mask, F.SilkS, Edge.Cuts + Excellon Drill for 2-layer plated fabrication.
 `;
 }
 
@@ -689,7 +694,7 @@ export function downloadKicad3dProjectZip() {
     { name: 'logicbench_0_100_3d/README_KICAD_3D.txt', content: generateKicad3dReadme() },
   ];
   const zip = buildZipBlob(files);
-  triggerFileDownload('logicbench_0_100_kicad_1layer_project.zip', zip, 'application/zip');
+  triggerFileDownload('logicbench_0_100_kicad_2layer_project.zip', zip, 'application/zip');
 }
 
 export function downloadKicadProjectZip() {

@@ -1148,8 +1148,8 @@ let cachedGeometry: RouteGeometry | null = null;
 let cachedRouteResult: RouteResult | null = null;
 
 /**
- * Fast cached 1-Layer Bottom-Only (B.Cu) A* routing geometry + Top Wire Jumpers.
- * Complies with local non-PTH etching rules (>= 0.60mm width, >= 0.60mm clearance, >= 0.80mm drills, zero F.Cu copper).
+ * Fast cached 2-Layer (B.Cu + F.Cu + Plated Vias) A* routing geometry (0 external wire jumpers).
+ * Complies with factory 2-layer PTH rules (>= 0.60mm width, >= 0.60mm copper/pad clearance, >= 0.65mm via drills).
  */
 export function routePcbGeometry(): RouteGeometry {
   if (cachedGeometry) return cachedGeometry;
@@ -1166,16 +1166,16 @@ export function routePcbGeometry(): RouteGeometry {
   const toGx = (x: number) => Math.round(x / GRID);
   const toGy = (y: number) => Math.round(y / GRID);
 
-  const JMP_PAD_SIZE = 1.6;
-  const JMP_DRILL = 0.85;
+  const VIA_SIZE = 1.25;
+  const VIA_DRILL = 0.65;
   const MAX_TRACK_HALF = 0.325; // half of 0.65mm VCC track
 
   const padOwner = new Uint16Array(CELLS);
   const padKeepout = new Uint16Array(CELLS);
   const trackOwnerBcu = new Uint16Array(CELLS);
-  const jumperHoleNet = new Uint16Array(CELLS);
-  const jumperPadBlock = new Uint8Array(CELLS);
-  const jumperWireOwner = new Uint16Array(CELLS);
+  const trackOwnerFcu = new Uint16Array(CELLS);
+  const viaNet = new Uint16Array(CELLS);
+  const viaPadBlock = new Uint8Array(CELLS);
   const courtyardMask = new Uint8Array(CELLS);
   const escapeNet = new Uint16Array(CELLS);
   const escapeCost = new Uint8Array(CELLS);
@@ -1185,24 +1185,12 @@ export function routePcbGeometry(): RouteGeometry {
     for (let x = 0; x < COLS; x++) {
       if (x < 2 || x > COLS - 3 || y < 2 || y > ROWS - 3) {
         padKeepout[y * COLS + x] = 0xffff;
-        jumperPadBlock[y * COLS + x] = 1;
+        viaPadBlock[y * COLS + x] = 1;
       }
     }
   }
 
-  // Mark physical component bodies so Top Wire Jumpers never land underneath DIP ICs, displays, switches, or caps
-  for (const c of comps) {
-    const [cx1, cy1, cx2, cy2] = getLocalCourtyard(c.kind);
-    const gx1 = Math.max(0, Math.floor((c.x + cx1) / GRID));
-    const gy1 = Math.max(0, Math.floor((c.y + cy1) / GRID));
-    const gx2 = Math.min(COLS - 1, Math.ceil((c.x + cx2) / GRID));
-    const gy2 = Math.min(ROWS - 1, Math.ceil((c.y + cy2) / GRID));
-    for (let y = gy1; y <= gy2; y++) {
-      for (let x = gx1; x <= gx2; x++) {
-        courtyardMask[y * COLS + x] = 1;
-      }
-    }
-  }
+  // Soft keepout for mounting holes so vias stay clear of M3 pads & hardware
   for (const [hx, hy] of MOUNTING_HOLES) {
     const gx = toGx(hx);
     const gy = toGy(hy);
@@ -1219,14 +1207,14 @@ export function routePcbGeometry(): RouteGeometry {
     }
   }
 
-  // Pad keepout + exact per-pad jumper block + orthogonal pin-escape corridor protection
+  // Pad keepout + exact per-pad via clearance + orthogonal pin-escape corridor protection
   for (const p of allPads) {
     const gx = toGx(p.x);
     const gy = toGy(p.y);
     const padR = p.size / 2;
     const clearR = padR + MAX_TRACK_HALF + 0.62;
-    const jmpClearR = padR + JMP_PAD_SIZE / 2 + 0.65;
-    const rCells = Math.ceil(jmpClearR / GRID) + 1;
+    const viaClearR = padR + VIA_SIZE / 2 + 0.62;
+    const rCells = Math.ceil(viaClearR / GRID) + 1;
 
     for (let dy = -rCells; dy <= rCells; dy++) {
       const ny = gy + dy;
@@ -1236,8 +1224,8 @@ export function routePcbGeometry(): RouteGeometry {
         if (nx < 0 || nx >= COLS) continue;
         const dist = Math.hypot(nx * GRID - p.x, ny * GRID - p.y);
         const idx = ny * COLS + nx;
-        if (dist <= jmpClearR) {
-          jumperPadBlock[idx] = 1;
+        if (dist <= viaClearR) {
+          viaPadBlock[idx] = 1;
         }
         if (dist <= clearR) {
           if (dx === 0 && dy === 0) {
@@ -1253,7 +1241,6 @@ export function routePcbGeometry(): RouteGeometry {
     }
 
     // Soft escape corridor cost on cells 2..4 steps out (including ±1 diagonal apron)
-    // so earlier traces don't trap neighboring IC pins via Chebyshev-1 B.Cu halo
     if (p.netId >= 1) {
       for (const [edx, edy] of [[0, -1], [0, 1], [-1, 0], [1, 0]]) {
         const px = -edy;
@@ -1300,30 +1287,30 @@ export function routePcbGeometry(): RouteGeometry {
     })
     .sort((a, b) => a.priority - b.priority);
 
-  // 3 Virtual Search Layers:
-  //   0 = B.Cu Copper Trace (can route freely H/V on bottom copper)
-  //   1 = Top Wire Jumper Horizontal (moves strictly along X on component side)
-  //   2 = Top Wire Jumper Vertical   (moves strictly along Y on component side)
-  const TOTAL_NODES = CELLS * 3;
+  // 2 Physical Copper Layers:
+  //   0 = B.Cu (Bottom etched copper + GND pour)
+  //   1 = F.Cu (Top etched copper under green solder mask)
+  const TOTAL_NODES = CELLS * 2;
   const gScore = new Int32Array(TOTAL_NODES);
   const cameFrom = new Int32Array(TOTAL_NODES);
   const visitedGen = new Uint32Array(TOTAL_NODES);
   let curGen = 0;
 
-  // Can a B.Cu track (width 0.60-0.65mm) enter (gx, gy)? Requires >= 1.27mm from other-net B.Cu tracks & jumper pads
-  const canEnterBcu = (gx: number, gy: number, netId: number): boolean => {
+  const canEnterLayer = (gx: number, gy: number, netId: number, layer: 0 | 1): boolean => {
     const margin = netId === 1 ? 2 : 3;
     if (gx < margin || gx > COLS - 1 - margin || gy < margin || gy > ROWS - 1 - margin) return false;
     const idx = gy * COLS + gx;
     const pk = padKeepout[idx];
     if (pk !== 0 && pk !== netId) return false;
-    if (trackOwnerBcu[idx] !== 0 && trackOwnerBcu[idx] !== netId) return false;
+
+    const ownerArr = layer === 0 ? trackOwnerBcu : trackOwnerFcu;
+    if (ownerArr[idx] !== 0 && ownerArr[idx] !== netId) return false;
 
     for (let dy = -1; dy <= 1; dy++) {
       for (let dx = -1; dx <= 1; dx++) {
         if (dx === 0 && dy === 0) continue;
         const nidx = (gy + dy) * COLS + (gx + dx);
-        if (trackOwnerBcu[nidx] !== 0 && trackOwnerBcu[nidx] !== netId) return false;
+        if (ownerArr[nidx] !== 0 && ownerArr[nidx] !== netId) return false;
       }
     }
 
@@ -1335,20 +1322,19 @@ export function routePcbGeometry(): RouteGeometry {
         if (nx < 0 || nx >= COLS) continue;
         if (dx * dx + dy * dy > 7) continue;
         const nidx = ny * COLS + nx;
-        const jh = jumperHoleNet[nidx];
-        if (jh !== 0 && jh !== netId) return false;
+        const vn = viaNet[nidx];
+        if (vn !== 0 && vn !== netId) return false;
       }
     }
     return true;
   };
 
-  // Can we drill a 0.85mm Top Wire Jumper hole (1.60mm B.Cu pad) at (gx, gy)?
-  const canPlaceJumperHole = (gx: number, gy: number, netId: number): boolean => {
-    if (gx < 4 || gx > COLS - 5 || gy < 4 || gy > ROWS - 5) return false;
+  const canPlaceVia = (gx: number, gy: number, netId: number): boolean => {
+    if (gx < 3 || gx > COLS - 4 || gy < 3 || gy > ROWS - 4) return false;
     const idx = gy * COLS + gx;
     if (courtyardMask[idx] !== 0) return false;
-    if (jumperPadBlock[idx] !== 0) return false;
-    if (jumperHoleNet[idx] !== 0) return false;
+    if (viaPadBlock[idx] !== 0) return false;
+    if (viaNet[idx] !== 0 && viaNet[idx] !== netId) return false;
 
     const pk = padKeepout[idx];
     if (pk !== 0 && pk !== netId) return false;
@@ -1359,9 +1345,10 @@ export function routePcbGeometry(): RouteGeometry {
       for (let dx = -3; dx <= 3; dx++) {
         const nx = gx + dx;
         if (nx < 0 || nx >= COLS) continue;
-        if (dx * dx + dy * dy > 14) continue;
+        if (dx * dx + dy * dy > 9) continue;
         const nidx = ny * COLS + nx;
-        if (jumperHoleNet[nidx] !== 0) return false;
+        const vn = viaNet[nidx];
+        if (vn !== 0 && vn !== netId) return false;
       }
     }
 
@@ -1374,45 +1361,31 @@ export function routePcbGeometry(): RouteGeometry {
         if (dx * dx + dy * dy > 7) continue;
         const nidx = ny * COLS + nx;
         if (trackOwnerBcu[nidx] !== 0 && trackOwnerBcu[nidx] !== netId) return false;
+        if (trackOwnerFcu[nidx] !== 0 && trackOwnerFcu[nidx] !== netId) return false;
       }
     }
     return true;
   };
 
-  // Top Wire Jumper fly-over path on component side (stay clear of other jumpers so wires never touch)
-  const canFlyJumper = (gx: number, gy: number, netId: number, relaxCrossings: boolean): boolean => {
-    if (gx < 3 || gx > COLS - 4 || gy < 3 || gy > ROWS - 4) return false;
-    const idx = gy * COLS + gx;
-    if (jumperHoleNet[idx] !== 0) return false;
-    if (!relaxCrossings) {
-      for (let dy = -1; dy <= 1; dy++) {
-        const ny = gy + dy;
-        for (let dx = -1; dx <= 1; dx++) {
-          const nx = gx + dx;
-          const jw = jumperWireOwner[ny * COLS + nx];
-          if (jw !== 0 && jw !== netId) return false;
-        }
-      }
-    } else {
-      if (jumperWireOwner[idx] !== 0 && jumperWireOwner[idx] !== netId) return false;
-    }
-    return true;
-  };
+  interface DualTree {
+    bcu: Set<number>;
+    fcu: Set<number>;
+  }
 
   const segments: RoutedSegment[] = [];
+  const vias: RoutedVia[] = [];
   const jumpers: WireJumper[] = [];
   let unroutedConnections: Array<{ net: string; from: string; to: string }> = [];
   let totalConnections = 0;
   let routedConnections = 0;
-  let jumperSeq = 1;
 
   const routePadToTree = (
     targetPad: WorldPad,
-    treeCells: Set<number>,
+    tree: DualTree,
     netId: number,
     netName: string,
     width: number,
-    relaxCrossings = false,
+    preferFcu = false,
     useLocalFlood = false
   ): boolean => {
     curGen++;
@@ -1421,26 +1394,38 @@ export function routePcbGeometry(): RouteGeometry {
     const tGy = toGy(targetPad.y);
     const tIdx = tGy * COLS + tGx;
 
-    visitedGen[tIdx] = curGen;
-    gScore[tIdx] = 0;
-    cameFrom[tIdx] = -1;
-    heap.push(0, tIdx);
-
     let bestTreeX = tGx;
     let bestTreeY = tGy;
     if (!useLocalFlood) {
       let bestD = Infinity;
-      for (const tn of treeCells) {
-        const tx = tn % COLS;
-        const ty = (tn - tx) / COLS;
-        const d = Math.abs(tx - tGx) + Math.abs(ty - tGy);
-        if (d < bestD) {
-          bestD = d;
-          bestTreeX = tx;
-          bestTreeY = ty;
+      const scanSet = (s: Set<number>) => {
+        for (const tn of s) {
+          const tx = tn % COLS;
+          const ty = (tn - tx) / COLS;
+          const d = Math.abs(tx - tGx) + Math.abs(ty - tGy);
+          if (d < bestD) {
+            bestD = d;
+            bestTreeX = tx;
+            bestTreeY = ty;
+          }
         }
-      }
+      };
+      scanSet(tree.bcu);
+      scanSet(tree.fcu);
     }
+
+    // PTH component pad connects identically to both B.Cu (layer 0) and F.Cu (layer 1)
+    const bNode = tIdx;
+    const fNode = CELLS + tIdx;
+    visitedGen[bNode] = curGen;
+    gScore[bNode] = preferFcu ? 8 : 0;
+    cameFrom[bNode] = -1;
+    heap.push(gScore[bNode], bNode);
+
+    visitedGen[fNode] = curGen;
+    gScore[fNode] = preferFcu ? 0 : 8;
+    cameFrom[fNode] = -1;
+    heap.push(gScore[fNode], fNode);
 
     const dirs = [
       [1, 0],
@@ -1451,16 +1436,16 @@ export function routePcbGeometry(): RouteGeometry {
 
     let goalNode = -1;
     let expansions = 0;
-    const MAX_EXPANSIONS = useLocalFlood ? 220000 : relaxCrossings ? 240000 : 120000;
+    const MAX_EXPANSIONS = useLocalFlood ? 220000 : preferFcu ? 220000 : 120000;
 
     while (heap.length > 0 && expansions < MAX_EXPANSIONS) {
       const u = heap.pop();
       expansions++;
 
-      const layer = Math.floor(u / CELLS);
-      const idx = u - layer * CELLS;
+      const layer = (u >= CELLS ? 1 : 0) as 0 | 1;
+      const idx = layer === 0 ? u : u - CELLS;
 
-      if (layer === 0 && treeCells.has(idx)) {
+      if ((layer === 0 && tree.bcu.has(idx)) || (layer === 1 && tree.fcu.has(idx))) {
         goalNode = u;
         break;
       }
@@ -1468,126 +1453,56 @@ export function routePcbGeometry(): RouteGeometry {
       const gx = idx % COLS;
       const gy = (idx - gx) / COLS;
       const curG = gScore[u];
+      const destSet = layer === 0 ? tree.bcu : tree.fcu;
 
-      if (layer === 0) {
-        for (let d = 0; d < 4; d++) {
-          const nx = gx + dirs[d][0];
-          const ny = gy + dirs[d][1];
-          const nidx = ny * COLS + nx;
-          if (!treeCells.has(nidx) && !canEnterBcu(nx, ny, netId)) continue;
+      // Move on same copper layer
+      for (let d = 0; d < 4; d++) {
+        const nx = gx + dirs[d][0];
+        const ny = gy + dirs[d][1];
+        if (nx < 0 || nx >= COLS || ny < 0 || ny >= ROWS) continue;
+        const nidx = ny * COLS + nx;
+        if (!destSet.has(nidx) && !canEnterLayer(nx, ny, netId, layer)) continue;
 
-          let stepCost = 10;
-          if (escapeCost[nidx] > 0 && escapeNet[nidx] !== netId) {
-            stepCost += escapeCost[nidx];
-          }
-          const prev = cameFrom[u];
-          if (prev !== -1) {
-            const pLayer = Math.floor(prev / CELLS);
-            if (pLayer === 0) {
-              const px = prev % COLS;
-              const py = (prev - px) / COLS;
-              if ((px !== gx && dirs[d][0] === 0) || (py !== gy && dirs[d][1] === 0)) {
-                stepCost += 4;
-              }
+        let stepCost = layer === 0 ? 10 : 12;
+        if (escapeCost[nidx] > 0 && escapeNet[nidx] !== netId) {
+          stepCost += escapeCost[nidx];
+        }
+        const prev = cameFrom[u];
+        if (prev !== -1) {
+          const pLayer = prev >= CELLS ? 1 : 0;
+          if (pLayer === layer) {
+            const pidx = pLayer === 0 ? prev : prev - CELLS;
+            const px = pidx % COLS;
+            const py = (pidx - px) / COLS;
+            if ((px !== gx && dirs[d][0] === 0) || (py !== gy && dirs[d][1] === 0)) {
+              stepCost += 4;
             }
-          }
-
-          const ng = curG + stepCost;
-          if (visitedGen[nidx] !== curGen || ng < gScore[nidx]) {
-            visitedGen[nidx] = curGen;
-            gScore[nidx] = ng;
-            cameFrom[nidx] = u;
-            const h = useLocalFlood ? 0 : (Math.abs(nx - bestTreeX) + Math.abs(ny - bestTreeY)) * 10;
-            heap.push(ng + h, nidx);
           }
         }
 
-        if (canPlaceJumperHole(gx, gy, netId)) {
-          let tooCloseToPrevJmp = false;
-          let probe = u;
-          let safety = 0;
-          while (probe !== -1 && safety++ < 64) {
-            const p = cameFrom[probe];
-            if (p === -1) break;
-            if (Math.floor(p / CELLS) !== 0) {
-              const pidx = p - Math.floor(p / CELLS) * CELLS;
-              const pgx = pidx % COLS;
-              const pgy = (pidx - pgx) / COLS;
-              if ((pgx - gx) * (pgx - gx) + (pgy - gy) * (pgy - gy) <= 14) {
-                tooCloseToPrevJmp = true;
-                break;
-              }
-            }
-            probe = p;
-          }
-          if (!tooCloseToPrevJmp) {
-            const jmpHoleEscapePen = escapeCost[idx] > 0 && escapeNet[idx] !== netId ? escapeCost[idx] : 0;
-            for (const jLayer of [1, 2]) {
-              const vJmp = jLayer * CELLS + idx;
-              const ng = curG + 125 + jmpHoleEscapePen;
-              if (visitedGen[vJmp] !== curGen || ng < gScore[vJmp]) {
-                visitedGen[vJmp] = curGen;
-                gScore[vJmp] = ng;
-                cameFrom[vJmp] = u;
-                const h = useLocalFlood ? 0 : (Math.abs(gx - bestTreeX) + Math.abs(gy - bestTreeY)) * 10;
-                heap.push(ng + h, vJmp);
-              }
-            }
-          }
+        const v = layer === 0 ? nidx : CELLS + nidx;
+        const ng = curG + stepCost;
+        if (visitedGen[v] !== curGen || ng < gScore[v]) {
+          visitedGen[v] = curGen;
+          gScore[v] = ng;
+          cameFrom[v] = u;
+          const h = useLocalFlood ? 0 : (Math.abs(nx - bestTreeX) + Math.abs(ny - bestTreeY)) * 10;
+          heap.push(ng + h, v);
         }
-      } else {
-        const dirPair = layer === 1 ? [0, 1] : [2, 3];
-        for (const d of dirPair) {
-          const nx = gx + dirs[d][0];
-          const ny = gy + dirs[d][1];
-          if (nx < 3 || nx > COLS - 4 || ny < 3 || ny > ROWS - 4) continue;
-          const nidx = ny * COLS + nx;
-          if (!canFlyJumper(nx, ny, netId, relaxCrossings) && !canPlaceJumperHole(nx, ny, netId)) continue;
+      }
 
-          const v = layer * CELLS + nidx;
-          const ng = curG + 11;
-          if (visitedGen[v] !== curGen || ng < gScore[v]) {
-            visitedGen[v] = curGen;
-            gScore[v] = ng;
-            cameFrom[v] = u;
-            const h = useLocalFlood ? 0 : (Math.abs(nx - bestTreeX) + Math.abs(ny - bestTreeY)) * 10;
-            heap.push(ng + h, v);
-          }
-        }
-
-        if (canPlaceJumperHole(gx, gy, netId)) {
-          let stepsOnJmp = 0;
-          let probe = u;
-          while (probe !== -1 && Math.floor(probe / CELLS) === layer && stepsOnJmp < 5) {
-            stepsOnJmp++;
-            probe = cameFrom[probe];
-          }
-          let tooCloseLanding = false;
-          let back = probe;
-          let safety = 0;
-          while (back !== -1 && safety++ < 64) {
-            if (Math.floor(back / CELLS) !== 0) {
-              const bidx = back - Math.floor(back / CELLS) * CELLS;
-              const bgx = bidx % COLS;
-              const bgy = (bidx - bgx) / COLS;
-              if ((bgx - gx) * (bgx - gx) + (bgy - gy) * (bgy - gy) <= 14) {
-                tooCloseLanding = true;
-                break;
-              }
-            }
-            back = cameFrom[back];
-          }
-          if (stepsOnJmp >= 5 && !tooCloseLanding) {
-            const jmpLandEscapePen = escapeCost[idx] > 0 && escapeNet[idx] !== netId ? escapeCost[idx] : 0;
-            const ng = curG + 24 + jmpLandEscapePen;
-            if (visitedGen[idx] !== curGen || ng < gScore[idx]) {
-              visitedGen[idx] = curGen;
-              gScore[idx] = ng;
-              cameFrom[idx] = u;
-              const h = useLocalFlood ? 0 : (Math.abs(gx - bestTreeX) + Math.abs(gy - bestTreeY)) * 10;
-              heap.push(ng + h, idx);
-            }
-          }
+      // Layer transition via Plated Via between B.Cu (0) and F.Cu (1)
+      if (canPlaceVia(gx, gy, netId)) {
+        const otherLayer = layer === 0 ? 1 : 0;
+        const v = otherLayer * CELLS + idx;
+        const viaEscPen = escapeCost[idx] > 0 && escapeNet[idx] !== netId ? escapeCost[idx] : 0;
+        const ng = curG + 55 + viaEscPen;
+        if (visitedGen[v] !== curGen || ng < gScore[v]) {
+          visitedGen[v] = curGen;
+          gScore[v] = ng;
+          cameFrom[v] = u;
+          const h = useLocalFlood ? 0 : (Math.abs(gx - bestTreeX) + Math.abs(gy - bestTreeY)) * 10;
+          heap.push(ng + h, v);
         }
       }
     }
@@ -1603,10 +1518,9 @@ export function routePcbGeometry(): RouteGeometry {
 
     let segStartX = -1, segStartY = -1, prevX = -1, prevY = -1;
     let dirX = 0, dirY = 0;
-    let inJumper = false;
-    let jmpStartGx = -1, jmpStartGy = -1;
+    let activeLayer: 0 | 1 = (pathNodes[0] >= CELLS ? 1 : 0);
 
-    const flushBcuSeg = () => {
+    const flushSeg = (layerToFlush: 0 | 1) => {
       if (segStartX !== -1 && (segStartX !== prevX || segStartY !== prevY)) {
         segments.push({
           x1: Math.round(segStartX * GRID * 1000) / 1000,
@@ -1614,7 +1528,7 @@ export function routePcbGeometry(): RouteGeometry {
           x2: Math.round(prevX * GRID * 1000) / 1000,
           y2: Math.round(prevY * GRID * 1000) / 1000,
           width,
-          layer: 'B.Cu',
+          layer: layerToFlush === 0 ? 'B.Cu' : 'F.Cu',
           netId,
           netName,
         });
@@ -1629,93 +1543,88 @@ export function routePcbGeometry(): RouteGeometry {
 
     for (let i = 0; i < pathNodes.length; i++) {
       const node = pathNodes[i];
-      const layer = Math.floor(node / CELLS);
-      const idx = node - layer * CELLS;
+      const layer = (node >= CELLS ? 1 : 0) as 0 | 1;
+      const idx = layer === 0 ? node : node - CELLS;
       const gx = idx % COLS;
       const gy = (idx - gx) / COLS;
 
       if (layer === 0) {
-        treeCells.add(idx);
+        tree.bcu.add(idx);
         trackOwnerBcu[idx] = netId;
-
-        if (inJumper) {
-          inJumper = false;
-          if (jmpStartGx !== gx || jmpStartGy !== gy) {
-            const startIdx = jmpStartGy * COLS + jmpStartGx;
-            jumperHoleNet[startIdx] = netId;
-            jumperHoleNet[idx] = netId;
-            trackOwnerBcu[startIdx] = netId;
-            trackOwnerBcu[idx] = netId;
-            jumpers.push({
-              id: `JMP${jumperSeq++}`,
-              x1: Math.round(jmpStartGx * GRID * 1000) / 1000,
-              y1: Math.round(jmpStartGy * GRID * 1000) / 1000,
-              x2: Math.round(gx * GRID * 1000) / 1000,
-              y2: Math.round(gy * GRID * 1000) / 1000,
-              netId,
-              netName,
-              padSize: JMP_PAD_SIZE,
-              drill: JMP_DRILL,
-            });
-          }
-          segStartX = gx;
-          segStartY = gy;
-          prevX = gx;
-          prevY = gy;
-          dirX = 0;
-          dirY = 0;
-        } else if (segStartX === -1) {
-          segStartX = gx;
-          segStartY = gy;
-          prevX = gx;
-          prevY = gy;
-          dirX = 0;
-          dirY = 0;
-        } else {
-          const ndx = gx - prevX;
-          const ndy = gy - prevY;
-          if (dirX === 0 && dirY === 0) {
-            dirX = ndx;
-            dirY = ndy;
-            prevX = gx;
-            prevY = gy;
-          } else if (ndx === dirX && ndy === dirY) {
-            prevX = gx;
-            prevY = gy;
-          } else {
-            flushBcuSeg();
-            const lastSeg = segments[segments.length - 1];
-            segStartX = toGx(lastSeg.x2);
-            segStartY = toGy(lastSeg.y2);
-            dirX = ndx;
-            dirY = ndy;
-            prevX = gx;
-            prevY = gy;
-          }
-        }
       } else {
-        jumperWireOwner[idx] = netId;
-        if (!inJumper) {
-          flushBcuSeg();
-          inJumper = true;
-          jmpStartGx = gx;
-          jmpStartGy = gy;
+        tree.fcu.add(idx);
+        trackOwnerFcu[idx] = netId;
+      }
+
+      if (layer !== activeLayer) {
+        flushSeg(activeLayer);
+        activeLayer = layer;
+        if (viaNet[idx] === 0 && padOwner[idx] !== netId) {
+          viaNet[idx] = netId;
+          vias.push({
+            x: Math.round(gx * GRID * 1000) / 1000,
+            y: Math.round(gy * GRID * 1000) / 1000,
+            size: VIA_SIZE,
+            drill: VIA_DRILL,
+            netId,
+            netName,
+          });
+        }
+        tree.bcu.add(idx);
+        tree.fcu.add(idx);
+        segStartX = gx;
+        segStartY = gy;
+        prevX = gx;
+        prevY = gy;
+        dirX = 0;
+        dirY = 0;
+        continue;
+      }
+
+      if (segStartX === -1) {
+        segStartX = gx;
+        segStartY = gy;
+        prevX = gx;
+        prevY = gy;
+        dirX = 0;
+        dirY = 0;
+      } else {
+        const ndx = gx - prevX;
+        const ndy = gy - prevY;
+        if (dirX === 0 && dirY === 0) {
+          dirX = ndx;
+          dirY = ndy;
+          prevX = gx;
+          prevY = gy;
+        } else if (ndx === dirX && ndy === dirY) {
+          prevX = gx;
+          prevY = gy;
+        } else {
+          flushSeg(activeLayer);
+          const lastSeg = segments[segments.length - 1];
+          segStartX = toGx(lastSeg.x2);
+          segStartY = toGy(lastSeg.y2);
+          dirX = ndx;
+          dirY = ndy;
+          prevX = gx;
+          prevY = gy;
         }
       }
     }
-    flushBcuSeg();
+    flushSeg(activeLayer);
     return true;
   };
 
   const rasterizeMasks = () => {
     trackOwnerBcu.fill(0);
-    jumperHoleNet.fill(0);
-    jumperWireOwner.fill(0);
+    trackOwnerFcu.fill(0);
+    viaNet.fill(0);
     for (const seg of segments) {
       const gx1 = toGx(seg.x1);
       const gy1 = toGy(seg.y1);
       const gx2 = toGx(seg.x2);
       const gy2 = toGy(seg.y2);
+      const ownerArr = seg.layer === 'F.Cu' ? trackOwnerFcu : trackOwnerBcu;
       const steps = Math.max(Math.abs(gx2 - gx1), Math.abs(gy2 - gy1));
       const sx = steps === 0 ? 0 : Math.sign(gx2 - gx1);
       const sy = steps === 0 ? 0 : Math.sign(gy2 - gy1);
@@ -1723,30 +1632,18 @@ export function routePcbGeometry(): RouteGeometry {
         const cx = gx1 + sx * k;
         const cy = gy1 + sy * k;
         if (cx >= 0 && cx < COLS && cy >= 0 && cy < ROWS) {
-          trackOwnerBcu[cy * COLS + cx] = seg.netId;
+          ownerArr[cy * COLS + cx] = seg.netId;
         }
       }
     }
-    for (const j of jumpers) {
-      const gx1 = toGx(j.x1);
-      const gy1 = toGy(j.y1);
-      const gx2 = toGx(j.x2);
-      const gy2 = toGy(j.y2);
-      const sIdx = gy1 * COLS + gx1;
-      const eIdx = gy2 * COLS + gx2;
-      jumperHoleNet[sIdx] = j.netId;
-      jumperHoleNet[eIdx] = j.netId;
-      trackOwnerBcu[sIdx] = j.netId;
-      trackOwnerBcu[eIdx] = j.netId;
-      const steps = Math.max(Math.abs(gx2 - gx1), Math.abs(gy2 - gy1));
-      const sx = steps === 0 ? 0 : Math.sign(gx2 - gx1);
-      const sy = steps === 0 ? 0 : Math.sign(gy2 - gy1);
-      for (let k = 1; k < steps; k++) {
-        const cx = gx1 + sx * k;
-        const cy = gy1 + sy * k;
-        if (cx >= 0 && cx < COLS && cy >= 0 && cy < ROWS) {
-          jumperWireOwner[cy * COLS + cx] = j.netId;
-        }
+    for (const v of vias) {
+      const gx = toGx(v.x);
+      const gy = toGy(v.y);
+      const idx = gy * COLS + gx;
+      if (idx >= 0 && idx < CELLS) {
+        viaNet[idx] = v.netId;
+        trackOwnerBcu[idx] = v.netId;
+        trackOwnerFcu[idx] = v.netId;
       }
     }
   };
@@ -1755,8 +1652,8 @@ export function routePcbGeometry(): RouteGeometry {
     for (let i = segments.length - 1; i >= 0; i--) {
       if (segments[i].netId === netId) segments.splice(i, 1);
     }
-    for (let i = jumpers.length - 1; i >= 0; i--) {
-      if (jumpers[i].netId === netId) jumpers.splice(i, 1);
+    for (let i = vias.length - 1; i >= 0; i--) {
+      if (vias[i].netId === netId) vias.splice(i, 1);
     }
     unroutedConnections = unroutedConnections.filter((u) => {
       const targetNet = netPadsMap.get(netId)?.name;
@@ -1774,10 +1671,12 @@ export function routePcbGeometry(): RouteGeometry {
     const width = net.name === 'VCC' || net.name.startsWith('+5V') ? 0.65 : 0.6;
     const connected: WorldPad[] = [net.pads[0]];
     const remaining: WorldPad[] = net.pads.slice(1);
-    const treeCells = new Set<number>();
+    const tree: DualTree = { bcu: new Set<number>(), fcu: new Set<number>() };
 
     const addPadToTree = (p: WorldPad) => {
-      treeCells.add(toGy(p.y) * COLS + toGx(p.x));
+      const idx = toGy(p.y) * COLS + toGx(p.x);
+      tree.bcu.add(idx);
+      tree.fcu.add(idx);
     };
     addPadToTree(net.pads[0]);
 
@@ -1801,12 +1700,15 @@ export function routePcbGeometry(): RouteGeometry {
       }
       const nextPad = remaining.splice(bestIdx, 1)[0];
       total++;
-      let ok = routePadToTree(nextPad, treeCells, net.netId, net.name, width, false, false);
+      let ok = routePadToTree(nextPad, tree, net.netId, net.name, width, false, false);
       if (!ok && width > 0.6) {
-        ok = routePadToTree(nextPad, treeCells, net.netId, net.name, 0.6, false, false);
+        ok = routePadToTree(nextPad, tree, net.netId, net.name, 0.6, false, false);
       }
       if (!ok) {
-        ok = routePadToTree(nextPad, treeCells, net.netId, net.name, 0.6, true, false);
+        ok = routePadToTree(nextPad, tree, net.netId, net.name, 0.6, true, false);
+      }
+      if (!ok) {
+        ok = routePadToTree(nextPad, tree, net.netId, net.name, 0.6, false, true);
       }
       if (ok) {
         routed++;
@@ -1847,10 +1749,15 @@ export function routePcbGeometry(): RouteGeometry {
   }
   rasterizeMasks();
 
-  // Pass 1: Initial deterministic greedy route (short 2-pin signals -> buses -> VCC)
+  // Pass 1a: Initial deterministic greedy route for signal nets (short 2-pin signals -> buses)
   const netById = new Map<number, { netId: number; name: string; pads: WorldPad[]; priority: number }>();
+  const vccNets: Array<{ netId: number; name: string; pads: WorldPad[]; priority: number }> = [];
   for (const net of baseNetOrder) {
     netById.set(net.netId, net);
+    if (net.name === 'VCC') {
+      vccNets.push(net);
+      continue;
+    }
     const res = routeSingleNet(net);
     totalConnections += res.total;
     routedConnections += res.routed;
@@ -1871,12 +1778,12 @@ export function routePcbGeometry(): RouteGeometry {
         if (d < prev) score.set(seg.netId, d);
       }
     }
-    for (const j of jumpers) {
-      if (j.netId <= 1 || j.netId === selfNetId) continue;
-      const d = Math.min(Math.hypot(px - j.x1, py - j.y1), Math.hypot(px - j.x2, py - j.y2));
+    for (const v of vias) {
+      if (v.netId <= 1 || v.netId === selfNetId) continue;
+      const d = Math.hypot(px - v.x, py - v.y);
       if (d <= radiusMm) {
-        const prev = score.get(j.netId) ?? Infinity;
-        if (d < prev) score.set(j.netId, d);
+        const prev = score.get(v.netId) ?? Infinity;
+        if (d < prev) score.set(v.netId, d);
       }
     }
     return Array.from(score.entries())
@@ -1889,38 +1796,44 @@ export function routePcbGeometry(): RouteGeometry {
       .map(([id]) => id);
   };
 
-  const collectNetTreeCells = (netId: number, excludePad?: WorldPad): Set<number> => {
-    const cells = new Set<number>();
+  const collectNetTreeCells = (netId: number, excludePad?: WorldPad): DualTree => {
+    const bcu = new Set<number>();
+    const fcu = new Set<number>();
     for (const seg of segments) {
       if (seg.netId !== netId) continue;
       const gx1 = toGx(seg.x1);
       const gy1 = toGy(seg.y1);
       const gx2 = toGx(seg.x2);
       const gy2 = toGy(seg.y2);
+      const target = seg.layer === 'F.Cu' ? fcu : bcu;
       const steps = Math.max(Math.abs(gx2 - gx1), Math.abs(gy2 - gy1));
       const sx = steps === 0 ? 0 : Math.sign(gx2 - gx1);
       const sy = steps === 0 ? 0 : Math.sign(gy2 - gy1);
       for (let k = 0; k <= steps; k++) {
-        cells.add((gy1 + sy * k) * COLS + (gx1 + sx * k));
+        target.add((gy1 + sy * k) * COLS + (gx1 + sx * k));
       }
     }
-    for (const j of jumpers) {
-      if (j.netId !== netId) continue;
-      cells.add(toGy(j.y1) * COLS + toGx(j.x1));
-      cells.add(toGy(j.y2) * COLS + toGx(j.x2));
+    for (const v of vias) {
+      if (v.netId !== netId) continue;
+      const idx = toGy(v.y) * COLS + toGx(v.x);
+      bcu.add(idx);
+      fcu.add(idx);
     }
     for (const p of netById.get(netId)?.pads ?? []) {
       if (excludePad && p.ref === excludePad.ref && p.pin === excludePad.pin) continue;
-      cells.add(toGy(p.y) * COLS + toGx(p.x));
+      const idx = toGy(p.y) * COLS + toGx(p.x);
+      bcu.add(idx);
+      fcu.add(idx);
     }
-    return cells;
+    return { bcu, fcu };
   };
 
   const netFailedCount = (netName: string) =>
     unroutedConnections.filter((u) => u.net === netName).length;
 
-  for (let round = 0; round < 3 && unroutedConnections.length > 0; round++) {
-    const pendingFailures = [...unroutedConnections];
+  const runRipupPass = () => {
+    for (let round = 0; round < 3 && unroutedConnections.length > 0; round++) {
+      const pendingFailures = [...unroutedConnections];
     for (const fail of pendingFailures) {
       const stillIdx = unroutedConnections.findIndex(
         (u) => u.net === fail.net && u.from === fail.from && u.to === fail.to
@@ -1952,7 +1865,6 @@ export function routePcbGeometry(): RouteGeometry {
       addPair(blockersB[1], blockersA[0]);
       addPair(blockersB[0], blockersA[1]);
 
-      // For multi-pad nets like VCC, try targeted single-pad rescue (1-, 2-, or 3-blocker) without ripping up whole net!
       if (failNet.pads.length > 3) {
         let solvedMulti = false;
         const w = failNet.name === 'VCC' ? 0.65 : 0.6;
@@ -1960,9 +1872,8 @@ export function routePcbGeometry(): RouteGeometry {
           const blkNet = netById.get(blkId);
           if (!blkNet || blkNet.pads.length > 15) continue;
           const snapSegs = [...segments];
-          const snapJmps = [...jumpers];
+          const snapVias = [...vias];
           const snapUnrouted = [...unroutedConnections];
-          const snapSeq = jumperSeq;
 
           removeNetFromGeometry(blkId);
           const tree = collectNetTreeCells(failNet.netId, pb);
@@ -1983,10 +1894,9 @@ export function routePcbGeometry(): RouteGeometry {
           }
           segments.length = 0;
           segments.push(...snapSegs);
-          jumpers.length = 0;
-          jumpers.push(...snapJmps);
+          vias.length = 0;
+          vias.push(...snapVias);
           unroutedConnections = snapUnrouted;
-          jumperSeq = snapSeq;
           rasterizeMasks();
         }
         if (!solvedMulti) {
@@ -1995,9 +1905,8 @@ export function routePcbGeometry(): RouteGeometry {
             const blk2 = netById.get(b2);
             if (!blk1 || !blk2 || blk1.pads.length > 15 || blk2.pads.length > 15) continue;
             const snapSegs = [...segments];
-            const snapJmps = [...jumpers];
+            const snapVias = [...vias];
             const snapUnrouted = [...unroutedConnections];
-            const snapSeq = jumperSeq;
 
             removeNetFromGeometry(b1);
             removeNetFromGeometry(b2);
@@ -2020,10 +1929,9 @@ export function routePcbGeometry(): RouteGeometry {
             }
             segments.length = 0;
             segments.push(...snapSegs);
-            jumpers.length = 0;
-            jumpers.push(...snapJmps);
+            vias.length = 0;
+            vias.push(...snapVias);
             unroutedConnections = snapUnrouted;
-            jumperSeq = snapSeq;
             rasterizeMasks();
           }
         }
@@ -2032,9 +1940,8 @@ export function routePcbGeometry(): RouteGeometry {
           const blk1 = netById.get(b1), blk2 = netById.get(b2), blk3 = netById.get(b3);
           if (blk1 && blk2 && blk3 && blk1.pads.length <= 15 && blk2.pads.length <= 15 && blk3.pads.length <= 15) {
             const snapSegs = [...segments];
-            const snapJmps = [...jumpers];
+            const snapVias = [...vias];
             const snapUnrouted = [...unroutedConnections];
-            const snapSeq = jumperSeq;
             removeNetFromGeometry(b1);
             removeNetFromGeometry(b2);
             removeNetFromGeometry(b3);
@@ -2058,10 +1965,9 @@ export function routePcbGeometry(): RouteGeometry {
             if (!solvedMulti) {
               segments.length = 0;
               segments.push(...snapSegs);
-              jumpers.length = 0;
-              jumpers.push(...snapJmps);
+              vias.length = 0;
+              vias.push(...snapVias);
               unroutedConnections = snapUnrouted;
-              jumperSeq = snapSeq;
               rasterizeMasks();
             }
           }
@@ -2077,9 +1983,8 @@ export function routePcbGeometry(): RouteGeometry {
         if (!blkNet || blkNet.pads.length > 15) continue;
 
         const snapSegs = [...segments];
-        const snapJmps = [...jumpers];
+        const snapVias = [...vias];
         const snapUnrouted = [...unroutedConnections];
-        const snapSeq = jumperSeq;
 
         removeNetFromGeometry(failNet.netId);
         removeNetFromGeometry(blkId);
@@ -2095,10 +2000,9 @@ export function routePcbGeometry(): RouteGeometry {
         }
         segments.length = 0;
         segments.push(...snapSegs);
-        jumpers.length = 0;
-        jumpers.push(...snapJmps);
+        vias.length = 0;
+        vias.push(...snapVias);
         unroutedConnections = snapUnrouted;
-        jumperSeq = snapSeq;
         rasterizeMasks();
       }
 
@@ -2109,9 +2013,8 @@ export function routePcbGeometry(): RouteGeometry {
           if (!blk1 || !blk2 || blk1.pads.length > 15 || blk2.pads.length > 15) continue;
 
           const snapSegs = [...segments];
-          const snapJmps = [...jumpers];
+          const snapVias = [...vias];
           const snapUnrouted = [...unroutedConnections];
-          const snapSeq = jumperSeq;
 
           removeNetFromGeometry(failNet.netId);
           removeNetFromGeometry(b1);
@@ -2129,10 +2032,9 @@ export function routePcbGeometry(): RouteGeometry {
           }
           segments.length = 0;
           segments.push(...snapSegs);
-          jumpers.length = 0;
-          jumpers.push(...snapJmps);
+          vias.length = 0;
+          vias.push(...snapVias);
           unroutedConnections = snapUnrouted;
-          jumperSeq = snapSeq;
           rasterizeMasks();
         }
       }
@@ -2145,9 +2047,8 @@ export function routePcbGeometry(): RouteGeometry {
           const blk2 = netById.get(small3[1])!;
           const blk3 = netById.get(small3[2])!;
           const snapSegs = [...segments];
-          const snapJmps = [...jumpers];
+          const snapVias = [...vias];
           const snapUnrouted = [...unroutedConnections];
-          const snapSeq = jumperSeq;
 
           removeNetFromGeometry(failNet.netId);
           removeNetFromGeometry(blk1.netId);
@@ -2166,28 +2067,40 @@ export function routePcbGeometry(): RouteGeometry {
           } else {
             segments.length = 0;
             segments.push(...snapSegs);
-            jumpers.length = 0;
-            jumpers.push(...snapJmps);
+            vias.length = 0;
+            vias.push(...snapVias);
             unroutedConnections = snapUnrouted;
-            jumperSeq = snapSeq;
             rasterizeMasks();
           }
         }
       }
     }
+    }
+  };
+
+  runRipupPass();
+
+  // Pass 1b + 2b: Route VCC power distribution net after signal buses settle, then run rip-up rescue if needed
+  for (const vccNet of vccNets) {
+    const res = routeSingleNet(vccNet);
+    totalConnections += res.total;
+    routedConnections += res.routed;
+    unroutedConnections.push(...res.failed);
   }
+  runRipupPass();
 
   // Pass 3: Verify B.Cu GND copper pour continuity (>= 0.60mm pour clearance) & stitch any isolated GND pads
   const gndPads = allPads.filter((p) => p.netId === 1);
   const bcuBlocked = new Uint8Array(CELLS);
   const gndVisited = new Uint8Array(CELLS);
   const queue = new Int32Array(CELLS);
-  const gndTreeCells = new Set<number>();
+  const gndTree: DualTree = { bcu: new Set<number>(), fcu: new Set<number>() };
 
   const recomputeGndPour = () => {
     bcuBlocked.fill(0);
     gndVisited.fill(0);
-    gndTreeCells.clear();
+    gndTree.bcu.clear();
+    gndTree.fcu.clear();
 
     for (let y = 0; y < ROWS; y++) {
       for (let x = 0; x < COLS; x++) {
@@ -2207,8 +2120,8 @@ export function routePcbGeometry(): RouteGeometry {
             }
           }
         }
-        const jh = jumperHoleNet[idx];
-        if (jh !== 0 && jh !== 1) {
+        const vn = viaNet[idx];
+        if (vn !== 0 && vn !== 1) {
           for (let dy = -2; dy <= 2; dy++) {
             for (let dx = -2; dx <= 2; dx++) {
               if (dx * dx + dy * dy > 7) continue;
@@ -2242,25 +2155,28 @@ export function routePcbGeometry(): RouteGeometry {
       }
     }
     for (let i = 0; i < CELLS; i++) {
-      if (gndVisited[i]) gndTreeCells.add(i);
-    }
-    for (let i = 0; i < CELLS; i++) {
-      if (trackOwnerBcu[i] === 1) gndTreeCells.add(i);
+      if (gndVisited[i]) gndTree.bcu.add(i);
+      if (trackOwnerBcu[i] === 1) gndTree.bcu.add(i);
+      if (trackOwnerFcu[i] === 1) gndTree.fcu.add(i);
+      if (viaNet[i] === 1 || (gndVisited[i] && padOwner[i] === 1)) {
+        gndTree.bcu.add(i);
+        gndTree.fcu.add(i);
+      }
     }
   };
 
   const absorbLocalGndPocket = (startIdx: number) => {
-    if (gndTreeCells.has(startIdx) || bcuBlocked[startIdx]) return;
+    if (gndTree.bcu.has(startIdx) || bcuBlocked[startIdx]) return;
     let h = 0, t = 0;
     queue[t++] = startIdx;
-    gndTreeCells.add(startIdx);
+    gndTree.bcu.add(startIdx);
     while (h < t) {
       const ci = queue[h++];
       const cgx = ci % COLS;
       for (const nidx of [ci - 1, ci + 1, ci - COLS, ci + COLS]) {
-        if (nidx < 0 || nidx >= CELLS || bcuBlocked[nidx] || gndTreeCells.has(nidx)) continue;
+        if (nidx < 0 || nidx >= CELLS || bcuBlocked[nidx] || gndTree.bcu.has(nidx)) continue;
         if (Math.abs((nidx % COLS) - cgx) > 1) continue;
-        gndTreeCells.add(nidx);
+        gndTree.bcu.add(nidx);
         queue[t++] = nidx;
       }
     }
@@ -2268,16 +2184,15 @@ export function routePcbGeometry(): RouteGeometry {
 
   recomputeGndPour();
 
-  // First connect all isolated GND pads that can stitch directly
   const deferredGndPads: WorldPad[] = [];
   for (const gp of gndPads) {
     const idx = toGy(gp.y) * COLS + toGx(gp.x);
-    if (!gndTreeCells.has(idx)) {
+    if (!gndTree.bcu.has(idx)) {
       totalConnections++;
       const ok =
-        routePadToTree(gp, gndTreeCells, 1, 'GND', 0.65, false, false) ||
-        routePadToTree(gp, gndTreeCells, 1, 'GND', 0.6, true, false) ||
-        routePadToTree(gp, gndTreeCells, 1, 'GND', 0.6, true, true);
+        routePadToTree(gp, gndTree, 1, 'GND', 0.65, false, false) ||
+        routePadToTree(gp, gndTree, 1, 'GND', 0.6, true, false) ||
+        routePadToTree(gp, gndTree, 1, 'GND', 0.6, true, true);
       if (ok) {
         routedConnections++;
         absorbLocalGndPocket(idx);
@@ -2287,7 +2202,6 @@ export function routePcbGeometry(): RouteGeometry {
     }
   }
 
-  // Rescue any remaining isolated GND pad via localized 1-, 2-, or 3-blocker rip-up (closest blockers first!)
   const rerouteWithRepair = (net: { netId: number; name: string; pads: WorldPad[] }) => {
     const res = routeSingleNet(net);
     if (res.failed.length > 0 && res.failed.length <= 2) {
@@ -2316,7 +2230,7 @@ export function routePcbGeometry(): RouteGeometry {
     const stillDeferred: WorldPad[] = [];
     for (const gp of deferredGndPads) {
       const idx = toGy(gp.y) * COLS + toGx(gp.x);
-      if (gndTreeCells.has(idx)) {
+      if (gndTree.bcu.has(idx)) {
         routedConnections++;
         continue;
       }
@@ -2329,18 +2243,17 @@ export function routePcbGeometry(): RouteGeometry {
 
         const prevFails = netFailedCount(blkNet.name);
         const snapSegs = [...segments];
-        const snapJmps = [...jumpers];
+        const snapVias = [...vias];
         const snapUnrouted = [...unroutedConnections];
-        const snapSeq = jumperSeq;
 
         removeNetFromGeometry(blkId);
         recomputeGndPour();
 
         const okGnd =
-          gndTreeCells.has(idx) ||
-          routePadToTree(gp, gndTreeCells, 1, 'GND', 0.65, false, false) ||
-          routePadToTree(gp, gndTreeCells, 1, 'GND', 0.6, true, false) ||
-          routePadToTree(gp, gndTreeCells, 1, 'GND', 0.6, true, true);
+          gndTree.bcu.has(idx) ||
+          routePadToTree(gp, gndTree, 1, 'GND', 0.65, false, false) ||
+          routePadToTree(gp, gndTree, 1, 'GND', 0.6, true, false) ||
+          routePadToTree(gp, gndTree, 1, 'GND', 0.6, true, true);
 
         if (okGnd) {
           const resBlk = rerouteWithRepair(blkNet);
@@ -2355,10 +2268,9 @@ export function routePcbGeometry(): RouteGeometry {
 
         segments.length = 0;
         segments.push(...snapSegs);
-        jumpers.length = 0;
-        jumpers.push(...snapJmps);
+        vias.length = 0;
+        vias.push(...snapVias);
         unroutedConnections = snapUnrouted;
-        jumperSeq = snapSeq;
         rasterizeMasks();
         recomputeGndPour();
       }
@@ -2378,19 +2290,18 @@ export function routePcbGeometry(): RouteGeometry {
             const prevF1 = netFailedCount(blk1.name);
             const prevF2 = netFailedCount(blk2.name);
             const snapSegs = [...segments];
-            const snapJmps = [...jumpers];
+            const snapVias = [...vias];
             const snapUnrouted = [...unroutedConnections];
-            const snapSeq = jumperSeq;
 
             removeNetFromGeometry(b1);
             removeNetFromGeometry(b2);
             recomputeGndPour();
 
             const okGnd =
-              gndTreeCells.has(idx) ||
-              routePadToTree(gp, gndTreeCells, 1, 'GND', 0.65, false, false) ||
-              routePadToTree(gp, gndTreeCells, 1, 'GND', 0.6, true, false) ||
-              routePadToTree(gp, gndTreeCells, 1, 'GND', 0.6, true, true);
+              gndTree.bcu.has(idx) ||
+              routePadToTree(gp, gndTree, 1, 'GND', 0.65, false, false) ||
+              routePadToTree(gp, gndTree, 1, 'GND', 0.6, true, false) ||
+              routePadToTree(gp, gndTree, 1, 'GND', 0.6, true, true);
 
             if (okGnd) {
               const r1 = rerouteWithRepair(blk1);
@@ -2405,16 +2316,14 @@ export function routePcbGeometry(): RouteGeometry {
             }
             segments.length = 0;
             segments.push(...snapSegs);
-            jumpers.length = 0;
-            jumpers.push(...snapJmps);
+            vias.length = 0;
+            vias.push(...snapVias);
             unroutedConnections = snapUnrouted;
-            jumperSeq = snapSeq;
             rasterizeMasks();
             recomputeGndPour();
           }
         }
 
-        // 3-blocker fallback for densely surrounded pads (e.g., center pin 8 on 5161AS or pin 15 on 74HC192)
         if (!rescued && smallBlockers.length >= 3) {
           const b1 = smallBlockers[0], b2 = smallBlockers[1], b3 = smallBlockers[2];
           const blk1 = netById.get(b1), blk2 = netById.get(b2), blk3 = netById.get(b3);
@@ -2423,9 +2332,8 @@ export function routePcbGeometry(): RouteGeometry {
             const prevF2 = netFailedCount(blk2.name);
             const prevF3 = netFailedCount(blk3.name);
             const snapSegs = [...segments];
-            const snapJmps = [...jumpers];
+            const snapVias = [...vias];
             const snapUnrouted = [...unroutedConnections];
-            const snapSeq = jumperSeq;
 
             removeNetFromGeometry(b1);
             removeNetFromGeometry(b2);
@@ -2433,10 +2341,10 @@ export function routePcbGeometry(): RouteGeometry {
             recomputeGndPour();
 
             const okGnd =
-              gndTreeCells.has(idx) ||
-              routePadToTree(gp, gndTreeCells, 1, 'GND', 0.65, false, false) ||
-              routePadToTree(gp, gndTreeCells, 1, 'GND', 0.6, true, false) ||
-              routePadToTree(gp, gndTreeCells, 1, 'GND', 0.6, true, true);
+              gndTree.bcu.has(idx) ||
+              routePadToTree(gp, gndTree, 1, 'GND', 0.65, false, false) ||
+              routePadToTree(gp, gndTree, 1, 'GND', 0.6, true, false) ||
+              routePadToTree(gp, gndTree, 1, 'GND', 0.6, true, true);
 
             if (okGnd) {
               const r1 = rerouteWithRepair(blk1);
@@ -2452,10 +2360,9 @@ export function routePcbGeometry(): RouteGeometry {
             if (!rescued) {
               segments.length = 0;
               segments.push(...snapSegs);
-              jumpers.length = 0;
-              jumpers.push(...snapJmps);
+              vias.length = 0;
+              vias.push(...snapVias);
               unroutedConnections = snapUnrouted;
-              jumperSeq = snapSeq;
               rasterizeMasks();
               recomputeGndPour();
             }
@@ -2478,28 +2385,12 @@ export function routePcbGeometry(): RouteGeometry {
     unroutedConnections.push({ net: 'GND', from: 'B.Cu_Pour', to: `${gp.ref}:${gp.pin}` });
   }
 
-  // Strip any redundant GND jumper whose both endpoints already lie on the continuous B.Cu GND copper pour
   rasterizeMasks();
   recomputeGndPour();
-  for (let i = jumpers.length - 1; i >= 0; i--) {
-    const j = jumpers[i];
-    if (j.netId === 1) {
-      const i1 = toGy(j.y1) * COLS + toGx(j.x1);
-      const i2 = toGy(j.y2) * COLS + toGx(j.x2);
-      if (gndVisited[i1] && gndVisited[i2]) {
-        jumpers.splice(i, 1);
-      }
-    }
-  }
-
-  // Re-number jumpers sequentially after any rip-ups
-  jumpers.forEach((j, idx) => {
-    j.id = `JMP${idx + 1}`;
-  });
 
   cachedGeometry = {
     segments,
-    vias: [],
+    vias,
     jumpers,
     unroutedConnections,
     totalConnections,
@@ -2813,7 +2704,7 @@ export function buildKicadSingleLayerNetData(): KicadSingleLayerNetData {
 }
 
 /**
- * Deterministic 1-Layer (B.Cu Only) A* router + strict >=0.60mm local fabrication DRC verifier.
+ * Deterministic 2-Layer (F.Cu + B.Cu) A* router + strict >=0.60mm local fabrication DRC verifier.
  */
 export function routePcbBoard(): RouteResult {
   if (cachedRouteResult) return cachedRouteResult;
@@ -2857,37 +2748,36 @@ export function routePcbBoard(): RouteResult {
     }
   }
 
-  let jumperClearanceErrors = 0;
-  for (let ji = 0; ji < jumpers.length; ji++) {
-    const jmp = jumpers[ji];
-    if (jmp.drill < MIN_DRILL) jumperClearanceErrors++;
-    const pins: Array<[number, number]> = [
-      [jmp.x1, jmp.y1],
-      [jmp.x2, jmp.y2],
-    ];
-    for (const [jx, jy] of pins) {
-      for (const p of allPads) {
-        const d = Math.hypot(jx - p.x, jy - p.y) - jmp.padSize / 2 - p.size / 2;
-        if (d < MIN_FAB_GAP - 0.01) jumperClearanceErrors++;
-      }
-      for (const seg of segments) {
-        if (seg.netId === jmp.netId) continue;
-        const d = distPointToSeg(jx, jy, seg.x1, seg.y1, seg.x2, seg.y2) - jmp.padSize / 2 - seg.width / 2;
-        if (d < MIN_FAB_GAP - 0.01) jumperClearanceErrors++;
-      }
-      for (let jj = ji + 1; jj < jumpers.length; jj++) {
-        const jb = jumpers[jj];
-        for (const [bx, by] of [[jb.x1, jb.y1], [jb.x2, jb.y2]]) {
-          const d = Math.hypot(jx - bx, jy - by) - jmp.padSize / 2 - jb.padSize / 2;
-          if (d < MIN_FAB_GAP - 0.01) jumperClearanceErrors++;
-        }
-      }
+  let viaClearanceErrors = 0;
+  for (let vi = 0; vi < vias.length; vi++) {
+    const v = vias[vi];
+    if (v.drill < MIN_DRILL) viaClearanceErrors++;
+    for (const p of allPads) {
+      if (p.netId === v.netId) continue;
+      const d = Math.hypot(v.x - p.x, v.y - p.y) - v.size / 2 - p.size / 2;
+      if (d < MIN_FAB_GAP - 0.01) viaClearanceErrors++;
+    }
+    for (const seg of segments) {
+      if (seg.netId === v.netId) continue;
+      const d = distPointToSeg(v.x, v.y, seg.x1, seg.y1, seg.x2, seg.y2) - v.size / 2 - seg.width / 2;
+      if (d < MIN_FAB_GAP - 0.01) viaClearanceErrors++;
+    }
+    for (let vj = vi + 1; vj < vias.length; vj++) {
+      const vb = vias[vj];
+      if (v.netId === vb.netId) continue;
+      const d = Math.hypot(v.x - vb.x, v.y - vb.y) - v.size / 2 - vb.size / 2;
+      if (d < MIN_FAB_GAP - 0.01) viaClearanceErrors++;
     }
   }
+
+  const jumperClearanceErrors = 0;
 
   let smallDrillErrors = 0;
   for (const p of allPads) {
     if (p.drill < MIN_DRILL) smallDrillErrors++;
+  }
+  for (const v of vias) {
+    if (v.drill < MIN_DRILL) smallDrillErrors++;
   }
   for (const seg of segments) {
     if (seg.width < MIN_FAB_GAP - 0.001) smallDrillErrors++;
@@ -2933,7 +2823,7 @@ export function routePcbBoard(): RouteResult {
       padShorts,
       trackPadClearanceErrors,
       trackTrackClearanceErrors,
-      viaClearanceErrors: 0,
+      viaClearanceErrors,
       jumperClearanceErrors,
       smallDrillErrors,
       fcuSegments,

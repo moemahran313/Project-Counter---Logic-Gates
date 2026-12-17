@@ -111,13 +111,11 @@ export function buildNetContinuityIndex(
 
     let layerSummary = 'B.Cu';
     if (netName === 'GND') {
-      layerSummary = jCount > 0 ? `B.Cu GND Pour + ${jCount} JMP` : 'B.Cu GND Pour';
-    } else if (counts.bcu > 0 && jCount > 0) {
-      layerSummary = `B.Cu + ${jCount} JMP`;
+      layerSummary = counts.fcu > 0 ? 'B.Cu GND Pour + F.Cu' : 'B.Cu GND Pour';
+    } else if (counts.bcu > 0 && counts.fcu > 0) {
+      layerSummary = 'F.Cu + B.Cu';
     } else if (counts.bcu > 0) {
       layerSummary = 'B.Cu';
-    } else if (jCount > 0) {
-      layerSummary = `${jCount} JMP`;
     } else if (counts.fcu > 0) {
       layerSummary = 'F.Cu';
     } else {

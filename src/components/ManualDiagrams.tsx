@@ -4062,7 +4062,6 @@ const FULL_BOARD_PARTS: BoardPartSummary[] = [
 ];
 
 interface FullBoardAnnotatedDiagramProps {
-  onSpotlightRefs: (refs: string[], label: string) => void;
   showEn: boolean;
   showAr: boolean;
   isPureAr: boolean;
@@ -4070,29 +4069,19 @@ interface FullBoardAnnotatedDiagramProps {
 }
 
 /**
- * Fig. 1.0 — Whole-Board Black & White Orthographic PCB Blueprint with Annotated Zones & ICs
+ * Fig. 1.0 — Whole-Board Black & White Orthographic PCB Print Plate with Annotated Zones & ICs
  */
 export const FullBoardAnnotatedDiagram: React.FC<FullBoardAnnotatedDiagramProps> = ({
-  onSpotlightRefs,
   showEn,
   showAr,
   isPureAr,
   compact = false,
 }) => {
-  const [selectedId, setSelectedId] = useState<string>('clock_block');
-
   const { components, geometry } = useMemo(() => {
     const comps = buildPlacedComponents();
     const geom = routePcbGeometry();
     return { components: comps, geometry: geom };
   }, []);
-
-  const activePart = useMemo(
-    () => FULL_BOARD_PARTS.find((p) => p.id === selectedId) ?? FULL_BOARD_PARTS[0],
-    [selectedId]
-  );
-
-  const highlightRefSet = useMemo(() => new Set(activePart.refs), [activePart]);
 
   // SVG viewport maps 180x125 mm board at 4 px/mm inside generous left/right margins for B&W callouts
   const scale = 4;
@@ -4170,7 +4159,7 @@ export const FullBoardAnnotatedDiagram: React.FC<FullBoardAnnotatedDiagramProps>
               </g>
             ))}
 
-            {/* Subtle Grayscale B.Cu Copper Traces (Real Routed Geometry) */}
+            {/* Subtle Grayscale 2-Layer F.Cu + B.Cu Copper Traces & Vias (Real Routed Geometry) */}
             <g>
               {geometry.segments.map((seg, idx) => (
                 <line
@@ -4180,22 +4169,21 @@ export const FullBoardAnnotatedDiagram: React.FC<FullBoardAnnotatedDiagramProps>
                   x2={mx(seg.x2)}
                   y2={my(seg.y2)}
                   className="diagram-bw-trace"
-                  stroke="#CBD5E1"
-                  strokeWidth={Math.max(1.2, seg.width * 2.2)}
+                  stroke={seg.layer === 'F.Cu' ? '#94A3B8' : '#CBD5E1'}
+                  strokeWidth={Math.max(1.15, seg.width * 2.1)}
                   strokeLinecap="round"
+                  opacity={seg.layer === 'F.Cu' ? 0.55 : 0.85}
                 />
               ))}
-              {geometry.jumpers.map((j) => (
-                <line
-                  key={j.id}
-                  x1={mx(j.x1)}
-                  y1={my(j.y1)}
-                  x2={mx(j.x2)}
-                  y2={my(j.y2)}
-                  className="diagram-bw-jumper"
+              {geometry.vias.map((v, idx) => (
+                <circle
+                  key={`via-${idx}`}
+                  cx={mx(v.x)}
+                  cy={my(v.y)}
+                  r={Math.max(1.4, (v.size * scale) / 2)}
+                  fill="#FFFFFF"
                   stroke="#94A3B8"
-                  strokeWidth="0.85"
-                  strokeDasharray="2.5 2.5"
+                  strokeWidth="0.7"
                 />
               ))}
             </g>
@@ -4204,7 +4192,6 @@ export const FullBoardAnnotatedDiagram: React.FC<FullBoardAnnotatedDiagramProps>
             {components.map((comp) => {
               const cx = mx(comp.x);
               const cy = my(comp.y);
-              const isHighlighted = highlightRefSet.has(comp.ref);
               const pads = getLocalPads(comp.kind);
 
               if (comp.kind === 'dip8' || comp.kind === 'dip14' || comp.kind === 'dip16') {
@@ -4215,14 +4202,7 @@ export const FullBoardAnnotatedDiagram: React.FC<FullBoardAnnotatedDiagramProps>
                 const x0 = cx - 4.5;
                 const y0 = cy - h / 2;
                 return (
-                  <g
-                    key={comp.ref}
-                    onClick={() => {
-                      const found = FULL_BOARD_PARTS.find((p) => p.refs.includes(comp.ref));
-                      if (found) setSelectedId(found.id);
-                    }}
-                    className="cursor-pointer"
-                  >
+                  <g key={comp.ref}>
                     {/* DIP IC pins */}
                     {pads.map((p) => (
                       <rect
@@ -4245,9 +4225,9 @@ export const FullBoardAnnotatedDiagram: React.FC<FullBoardAnnotatedDiagramProps>
                       height={h}
                       rx="1.5"
                       className="diagram-ic-body"
-                      fill={isHighlighted ? '#000000' : '#1E293B'}
+                      fill="#1E293B"
                       stroke="#0F172A"
-                      strokeWidth={isHighlighted ? '2.2' : '1.2'}
+                      strokeWidth="1.2"
                     />
                     {/* Pin-1 Notch */}
                     <path
@@ -4276,11 +4256,7 @@ export const FullBoardAnnotatedDiagram: React.FC<FullBoardAnnotatedDiagramProps>
                 const x0 = cx - 4.5;
                 const y0 = cy - 9.5 * scale;
                 return (
-                  <g
-                    key={comp.ref}
-                    onClick={() => setSelectedId('dsp_bank')}
-                    className="cursor-pointer"
-                  >
+                  <g key={comp.ref}>
                     <rect
                       x={x0}
                       y={y0}
@@ -4290,7 +4266,7 @@ export const FullBoardAnnotatedDiagram: React.FC<FullBoardAnnotatedDiagramProps>
                       className="diagram-ic-body"
                       fill="#1E293B"
                       stroke="#0F172A"
-                      strokeWidth={isHighlighted ? '2.4' : '1.4'}
+                      strokeWidth="1.4"
                     />
                     {/* White 7-segment figure "8" preview inside monochrome display */}
                     <g stroke="#E2E8F0" strokeWidth="2.2" strokeLinecap="round" fill="none">
@@ -4524,26 +4500,25 @@ export const FullBoardAnnotatedDiagram: React.FC<FullBoardAnnotatedDiagramProps>
               );
             })}
 
-            {/* Zone Outlines & Interactive Monochrome Selection Boxes */}
+            {/* Zone Outlines & Monochrome Print Callouts */}
             {FULL_BOARD_PARTS.map((part) => {
               const [bx, by, bwidth, bheight] = part.boxMm;
-              const isSelected = part.id === selectedId;
               return (
                 <g key={`zone-${part.id}`}>
-                  <rect
-                    x={mx(bx)}
-                    y={my(by)}
-                    width={bwidth * scale}
-                    height={bheight * scale}
-                    rx="2"
-                    fill="none"
-                    stroke={isSelected ? '#000000' : part.group === 'clock' ? '#0F172A' : '#64748B'}
-                    strokeWidth={isSelected ? '2' : part.group === 'clock' ? '1.35' : '0.85'}
-                    strokeDasharray={part.group === 'ic' && !isSelected ? 'none' : '4 2.5'}
-                    strokeOpacity={part.group === 'ic' && !isSelected ? 0 : 0.9}
-                    onClick={() => setSelectedId(part.id)}
-                    className="cursor-pointer"
-                  />
+                  {part.group !== 'ic' && (
+                    <rect
+                      x={mx(bx)}
+                      y={my(by)}
+                      width={bwidth * scale}
+                      height={bheight * scale}
+                      rx="2"
+                      fill="none"
+                      stroke={part.group === 'clock' ? '#0F172A' : '#64748B'}
+                      strokeWidth={part.group === 'clock' ? '1.35' : '0.85'}
+                      strokeDasharray="4 2.5"
+                      strokeOpacity={0.9}
+                    />
+                  )}
 
                   {/* Crisp Outer Callouts with Leader Lines */}
                   {part.callout && (() => {
@@ -4576,8 +4551,8 @@ export const FullBoardAnnotatedDiagram: React.FC<FullBoardAnnotatedDiagramProps>
                                       ? '[BYP] 12× 100nF'
                                       : `[${part.badge}] ${part.badge === 'U7' ? '74HC08' : part.badge === 'U8' ? '74HC04' : '74HC32'}`;
                     return (
-                      <g onClick={() => setSelectedId(part.id)} className="cursor-pointer">
-                        <line x1={ax} y1={ay} x2={lx} y2={ly} stroke="#0F172A" strokeWidth={isSelected ? '1.6' : '1.05'} />
+                      <g>
+                        <line x1={ax} y1={ay} x2={lx} y2={ly} stroke="#0F172A" strokeWidth="1.05" />
                         <circle cx={ax} cy={ay} r="2.3" className="diagram-dot" fill="#0F172A" />
                         <text
                           x={lx + (part.callout.side === 'left' ? -4 : part.callout.side === 'right' ? 4 : 0)}
@@ -4585,7 +4560,7 @@ export const FullBoardAnnotatedDiagram: React.FC<FullBoardAnnotatedDiagramProps>
                           textAnchor={textAnchor}
                           fontFamily="IBM Plex Mono, monospace"
                           fontSize="8.8"
-                          fontWeight={isSelected ? '700' : '600'}
+                          fontWeight="600"
                           fill="#0F172A"
                         >
                           {badgeText}
@@ -4599,75 +4574,44 @@ export const FullBoardAnnotatedDiagram: React.FC<FullBoardAnnotatedDiagramProps>
 
             {/* On-Board IC Index Tag Badges Above U2, U3, U10–U12, U4–U6 */}
             {[
-              { ref: 'U3', x: 65, y: 40.5, label: '[U3] 74HC157 Mux', id: 'ic_u3' },
-              { ref: 'U2', x: 60.5, y: 68.5, label: '[U2] 74HC14 Schmitt', id: 'ic_u2' },
-              { ref: 'U12', x: 99, y: 55.2, label: '[U12] 4511 (100s)', id: 'ic_u12' },
-              { ref: 'U11', x: 127, y: 55.2, label: '[U11] 4511 (10s)', id: 'ic_u11' },
-              { ref: 'U10', x: 155, y: 55.2, label: '[U10] 4511 (1s)', id: 'ic_u10' },
-              { ref: 'U6', x: 99, y: 77.2, label: '[U6] 74HC192 (100s)', id: 'ic_u6' },
-              { ref: 'U5', x: 127, y: 77.2, label: '[U5] 74HC192 (10s)', id: 'ic_u5' },
-              { ref: 'U4', x: 155, y: 77.2, label: '[U4] 74HC192 (1s)', id: 'ic_u4' },
-            ].map((tag) => {
-              const activeTag = selectedId === tag.id;
-              return (
-                <g key={tag.ref} onClick={() => setSelectedId(tag.id)} className="cursor-pointer">
-                  <rect
-                    x={mx(tag.x) - 42}
-                    y={my(tag.y) - 9}
-                    width="84"
-                    height="12"
-                    rx="1.5"
-                    className="diagram-tag-rect"
-                    fill={activeTag ? '#0F172A' : '#FFFFFF'}
-                    stroke="#0F172A"
-                    strokeWidth={activeTag ? '1.3' : '0.8'}
-                  />
-                  <text
-                    x={mx(tag.x)}
-                    y={my(tag.y) - 0.5}
-                    textAnchor="middle"
-                    fontFamily="IBM Plex Mono, monospace"
-                    fontSize="7.4"
-                    fontWeight="700"
-                    fill={activeTag ? '#FFFFFF' : '#0F172A'}
-                  >
-                    {tag.label}
-                  </text>
-                </g>
-              );
-            })}
+              { ref: 'U3', x: 65, y: 40.5, label: '[U3] 74HC157 Mux' },
+              { ref: 'U2', x: 60.5, y: 68.5, label: '[U2] 74HC14 Schmitt' },
+              { ref: 'U12', x: 99, y: 55.2, label: '[U12] 4511 (100s)' },
+              { ref: 'U11', x: 127, y: 55.2, label: '[U11] 4511 (10s)' },
+              { ref: 'U10', x: 155, y: 55.2, label: '[U10] 4511 (1s)' },
+              { ref: 'U6', x: 99, y: 77.2, label: '[U6] 74HC192 (100s)' },
+              { ref: 'U5', x: 127, y: 77.2, label: '[U5] 74HC192 (10s)' },
+              { ref: 'U4', x: 155, y: 77.2, label: '[U4] 74HC192 (1s)' },
+            ].map((tag) => (
+              <g key={tag.ref}>
+                <rect
+                  x={mx(tag.x) - 42}
+                  y={my(tag.y) - 9}
+                  width="84"
+                  height="12"
+                  rx="1.5"
+                  className="diagram-tag-rect"
+                  fill="#FFFFFF"
+                  stroke="#0F172A"
+                  strokeWidth="0.9"
+                />
+                <text
+                  x={mx(tag.x)}
+                  y={my(tag.y) - 0.5}
+                  textAnchor="middle"
+                  fontFamily="IBM Plex Mono, monospace"
+                  fontSize="7.4"
+                  fontWeight="700"
+                  fill="#0F172A"
+                >
+                  {tag.label}
+                </text>
+              </g>
+            ))}
           </svg>
         </div>
 
-        {/* Selected Component Detail Banner (B&W Archival Bar) */}
-        <div
-          dir={isPureAr ? 'rtl' : 'ltr'}
-          className="no-print border border-slate-300 bg-slate-50 px-3 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-900"
-        >
-          <div className="flex flex-col gap-0.5 min-w-0 flex-1">
-            <div className="flex flex-wrap items-baseline gap-2">
-              <span className="font-mono font-bold px-1.5 py-0.5 bg-slate-900 text-white text-[10.5px]">
-                {activePart.badge}
-              </span>
-              <span className={`font-semibold ${isPureAr ? 'font-arabic' : ''}`}>
-                {isPureAr ? activePart.nameAr : activePart.nameEn}
-              </span>
-            </div>
-            <p className={`text-slate-700 leading-snug ${isPureAr ? 'font-arabic' : ''}`}>
-              {isPureAr ? activePart.roleAr : activePart.roleEn}
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => onSpotlightRefs(activePart.refs, activePart.nameEn)}
-            className="inline-flex items-center gap-1 px-2.5 py-1 bg-white border border-slate-400 text-slate-900 hover:bg-slate-900 hover:text-white transition-colors font-mono text-[11px] cursor-pointer whitespace-nowrap shrink-0"
-          >
-            <Crosshair className="w-3 h-3" />
-            <span>{isPureAr ? 'تحديد على اللوحة' : 'Spotlight on PCB'}</span>
-          </button>
-        </div>
-
-        {/* Complete Black & White Part Functionality Summary Table (All Board Zones + U2–U12 Individual + Clock Exception) */}
+        {/* Complete Black & White Part Functionality Summary Table (Print-Ready Archival Legend) */}
         <div className="overflow-x-auto print:overflow-visible border-t border-slate-300 pt-2">
           <table className="w-full text-start border-collapse text-xs text-slate-900" dir={isPureAr ? 'rtl' : 'ltr'}>
             <thead className="bg-slate-100 border-b border-slate-300">
@@ -4680,49 +4624,40 @@ export const FullBoardAnnotatedDiagram: React.FC<FullBoardAnnotatedDiagramProps>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200">
-              {FULL_BOARD_PARTS.map((part) => {
-                const isSelected = part.id === selectedId;
-                return (
-                  <tr
-                    key={`sum-${part.id}`}
-                    onClick={() => setSelectedId(part.id)}
-                    className={`cursor-pointer align-top transition-colors ${
-                      isSelected ? 'bg-slate-200/75' : 'hover:bg-slate-50'
-                    }`}
-                  >
-                    <td className="py-2 px-2 font-mono font-bold whitespace-nowrap tabular-nums text-slate-900">
-                      [{part.badge}]
-                    </td>
-                    <td className="py-2 px-2">
-                      {showEn && (
-                        <div dir="ltr" className="font-medium text-slate-900">
-                          {part.nameEn}
-                        </div>
-                      )}
-                      {showAr && (
-                        <div dir="rtl" className={`font-arabic ${showEn ? 'text-slate-600 mt-0.5' : 'font-medium text-slate-900'}`}>
-                          {part.nameAr}
-                        </div>
-                      )}
-                      {compact && (
-                        <div className={`text-[11px] text-slate-600 mt-1 ${isPureAr ? 'font-arabic text-right' : ''}`} dir={isPureAr ? 'rtl' : 'ltr'}>
-                          {isPureAr ? part.roleAr : part.roleEn}
-                        </div>
-                      )}
-                    </td>
-                    {!compact && (
-                      <td className="py-2 px-2 text-slate-700 leading-relaxed">
-                        {showEn && <div dir="ltr">{part.roleEn}</div>}
-                        {showAr && (
-                          <div dir="rtl" className={`font-arabic ${showEn ? 'text-slate-600 mt-0.5' : ''}`}>
-                            {part.roleAr}
-                          </div>
-                        )}
-                      </td>
+              {FULL_BOARD_PARTS.map((part) => (
+                <tr key={`sum-${part.id}`} className="align-top">
+                  <td className="py-2 px-2 font-mono font-bold whitespace-nowrap tabular-nums text-slate-900">
+                    [{part.badge}]
+                  </td>
+                  <td className="py-2 px-2">
+                    {showEn && (
+                      <div dir="ltr" className="font-medium text-slate-900">
+                        {part.nameEn}
+                      </div>
                     )}
-                  </tr>
-                );
-              })}
+                    {showAr && (
+                      <div dir="rtl" className={`font-arabic ${showEn ? 'text-slate-600 mt-0.5' : 'font-medium text-slate-900'}`}>
+                        {part.nameAr}
+                      </div>
+                    )}
+                    {compact && (
+                      <div className={`text-[11px] text-slate-600 mt-1 ${isPureAr ? 'font-arabic text-right' : ''}`} dir={isPureAr ? 'rtl' : 'ltr'}>
+                        {isPureAr ? part.roleAr : part.roleEn}
+                      </div>
+                    )}
+                  </td>
+                  {!compact && (
+                    <td className="py-2 px-2 text-slate-700 leading-relaxed">
+                      {showEn && <div dir="ltr">{part.roleEn}</div>}
+                      {showAr && (
+                        <div dir="rtl" className={`font-arabic ${showEn ? 'text-slate-600 mt-0.5' : ''}`}>
+                          {part.roleAr}
+                        </div>
+                      )}
+                    </td>
+                  )}
+                </tr>
+              ))}
             </tbody>
           </table>
         </div>

@@ -27,23 +27,25 @@ interface KicadExportViewProps {
 export const KicadExportView: React.FC<KicadExportViewProps> = ({ locale = 'en' }) => {
   const isAr = locale === 'ar';
   const [previewTab, setPreviewTab] = useState<PreviewTab>('pcb3d');
-  const [showJumpers, setShowJumpers] = useState(true);
+  const [showFCu, setShowFCu] = useState(true);
   const [showBCu, setShowBCu] = useState(true);
 
   const components = useMemo(() => buildPlacedComponents(), []);
   const routed = useMemo(() => routePcbBoard(), []);
+  const fcuSegments = useMemo(() => routed.segments.filter((s) => s.layer === 'F.Cu'), [routed.segments]);
+  const bcuSegments = useMemo(() => routed.segments.filter((s) => s.layer === 'B.Cu'), [routed.segments]);
 
   const previewText = useMemo(() => {
     switch (previewTab) {
       case 'pcb3d':
         return (
           generateKicadPcb({ include3dModels: true }).split('\n').slice(0, 115).join('\n') +
-          `\n  ; ... (all ${components.length} footprints + ${routed.jumpers.length} Top Wire Jumpers JMP1–JMP${routed.jumpers.length} + ${routed.segments.length} B.Cu segments >=0.60mm)`
+          `\n  ; ... (all ${components.length} footprints + ${routed.vias.length} Plated Vias + ${fcuSegments.length} F.Cu + ${bcuSegments.length} B.Cu segments >=0.60mm)`
         );
       case 'sch3d':
         return (
           generateKicadSchematic().split('\n').slice(0, 115).join('\n') +
-          `\n  ; ... (all ${components.length} PCB parts + ${routed.jumpers.length} Wire_Jumper bridges + V1 DC sim source with 100% netlist parity & ngspice Sim.* properties)`
+          `\n  ; ... (all ${components.length} PCB parts + V1 DC sim source with 100% netlist parity & ngspice Sim.* properties)`
         );
       case 'spice3d':
         return generateSpiceLibrary();
@@ -52,14 +54,14 @@ export const KicadExportView: React.FC<KicadExportViewProps> = ({ locale = 'en' 
       case 'net':
         return (
           generateKicadNetlist().split('\n').slice(0, 95).join('\n') +
-          '\n  ; ... (full netlist exported inside logicbench_0_100_kicad_1layer_project.zip)'
+          '\n  ; ... (full netlist exported inside logicbench_0_100_kicad_2layer_project.zip)'
         );
       case 'pro':
         return generateKicadProject('logicbench_0_100_3d.kicad_pro');
       case 'cpl':
         return generateCplCsv();
     }
-  }, [previewTab, routed.segments.length, routed.jumpers.length, components.length]);
+  }, [previewTab, bcuSegments.length, fcuSegments.length, routed.vias.length, components.length]);
 
   const totalDrcErrors =
     routed.drcSummary.padShorts +
@@ -68,20 +70,19 @@ export const KicadExportView: React.FC<KicadExportViewProps> = ({ locale = 'en' 
     routed.drcSummary.viaClearanceErrors +
     routed.drcSummary.jumperClearanceErrors +
     routed.drcSummary.smallDrillErrors +
-    routed.drcSummary.fcuSegments +
     routed.drcSummary.courtyardOverlaps +
     routed.drcSummary.edgeViolations +
     routed.drcSummary.unconnectedGndPads;
 
   const auditFixes = [
     {
-      title: '01. 100% 1-Layer Bottom-Only B.Cu + Top Wire Jumpers (Local Non-PTH)',
-      detail: `All ${routed.routedConnections}/${routed.totalConnections} signal and power connections are routed across ${routed.segments.length} bottom-only B.Cu tracks (≥ 0.60 mm signal, ≥ 0.65 mm power) and ${routed.jumpers.length} top wire jumpers (JMP1–JMP${routed.jumpers.length}), with 0 F.Cu tracks, 0 vias, and 0 isolated GND pads.`,
+      title: '01. 100% Routed 2-Layer F.Cu + B.Cu Copper (Zero Wire Jumpers)',
+      detail: `All ${routed.routedConnections}/${routed.totalConnections} signal and power connections are routed cleanly across ${bcuSegments.length} bottom B.Cu tracks and ${fcuSegments.length} top F.Cu tracks (≥ 0.60 mm signal, ≥ 0.65 mm power) with ${routed.vias.length} plated vias and 0 external wire jumpers.`,
     },
     {
-      title: '02. Egyptian Non-PTH Etching Tolerances (≥ 0.60 mm / ≥ 0.80 mm Drills)',
+      title: '02. Generous Dual-Layer Etching Clearances (≥ 0.60 mm / ≥ 0.65 mm Vias)',
       detail:
-        'Verified minimum copper-to-copper, track-to-pad, and jumper clearances ≥ 0.60 mm, 1.60 mm+ B.Cu-only solder pads for effortless hand soldering without plated holes, and ≥ 0.80 mm component / 0.85 mm jumper drills.',
+        'Verified minimum copper-to-copper, track-to-pad, and via clearances ≥ 0.60 mm, 1.60 mm+ plated through-hole component pads, ≥ 0.80 mm component drills, and 0.65 mm / 1.25 mm plated vias.',
     },
     {
       title: '03. Race-Free 101 vs 999 Interlock & Reverse-Polarity Protection',
@@ -91,7 +92,7 @@ export const KicadExportView: React.FC<KicadExportViewProps> = ({ locale = 'en' 
     {
       title: '04. Full KiCad 8/9 Schematic, PCB & ngspice Netlist Parity',
       detail:
-        'Splits B.Cu copper islands cleanly at each Wire_Jumper bridge so KiCad Schematic, PCB, Netlist (.net), and ngspice simulator agree 100% with zero DRC errors and zero unconnected airwires.',
+        'Direct plated-through-hole 2-layer copper connectivity keeps KiCad Schematic, PCB, Netlist (.net), and ngspice simulator 100% aligned with zero DRC errors and zero unconnected airwires.',
     },
   ];
 
@@ -104,25 +105,25 @@ export const KicadExportView: React.FC<KicadExportViewProps> = ({ locale = 'en' 
       <div className="flex flex-wrap items-end justify-between gap-4 pb-6 border-b border-slate-200 dark:border-slate-800/90">
         <div className="flex flex-col gap-1.5">
           <span className={`type-micro text-amber-700 dark:text-amber-400 ${isAr ? 'font-arabic' : ''}`}>
-            {isAr ? 'تصدير التصنيع المحلي · KiCad 8/9 (طبقة واحدة بدون PTH)' : 'Local Non-PTH Manufacturing · KiCad 8/9 (1-Layer B.Cu)'}
+            {isAr ? 'ملفات التصنيع ثنائية الطبقة · KiCad 8/9 (F.Cu + B.Cu)' : '2-Layer Plated PCB Manufacturing · KiCad 8/9 (F.Cu + B.Cu)'}
           </span>
           <h1 className="type-page-title text-slate-900 dark:text-slate-100">
-            {isAr ? 'مشروع KiCad أحادي الطبقة (B.Cu + وصلات السلك)' : 'KiCad 8/9 1-Layer Bottom-Only PCB & Export'}
+            {isAr ? 'مشروع KiCad ثنائي الطبقة (F.Cu + B.Cu)' : 'KiCad 8/9 2-Layer Copper PCB & Export'}
           </h1>
           <p className="type-body text-slate-600 dark:text-slate-400 max-w-3xl">
             {isAr ? (
               <>
-                لوحة أحادية الطبقة السفلية فقط <span className="tech-ltr text-slate-900 dark:text-slate-200">180 × 125 mm FR-4</span> ممسورة بنسبة{' '}
-                <span className="tech-ltr text-slate-900 dark:text-slate-200">100%</span> (<span className="tech-ltr">{routed.segments.length}</span> مسار{' '}
-                <span className="tech-ltr">B.Cu ≥0.60mm</span>، <span className="tech-ltr">{routed.jumpers.length}</span> وصلة سلك علوية،{' '}
-                <span className="tech-ltr">0</span> ثقوب مطلية، <span className="tech-ltr">{totalDrcErrors}</span> أخطاء{' '}
-                <span className="tech-ltr">DRC</span>) جاهزة للتصنيع المحلي في مصر.
+                لوحة ثنائية الطبقة <span className="tech-ltr text-slate-900 dark:text-slate-200">180 × 125 mm FR-4</span> ممسورة بنسبة{' '}
+                <span className="tech-ltr text-slate-900 dark:text-slate-200">100%</span> (<span className="tech-ltr">{routed.segments.length}</span> مسار نحاس{' '}
+                <span className="tech-ltr">F.Cu/B.Cu ≥0.60mm</span>، <span className="tech-ltr">{routed.vias.length}</span> ثقب توصيل،{' '}
+                <span className="tech-ltr">0</span> وصلات سلك خارجية، <span className="tech-ltr">{totalDrcErrors}</span> أخطاء{' '}
+                <span className="tech-ltr">DRC</span>).
               </>
             ) : (
               <>
-                100% routed <span className="tech-ltr text-slate-900 dark:text-slate-200">180 × 125 mm</span> 1-layer bottom-only (<span className="tech-ltr">B.Cu</span>) FR-4 board (
-                <span className="tech-ltr">{routed.segments.length}</span> tracks ≥ 0.60 mm, <span className="tech-ltr">{routed.jumpers.length}</span> wire jumpers,{' '}
-                <span className="tech-ltr">0</span> vias, <span className="tech-ltr">{totalDrcErrors}</span> DRC errors) engineered for local non-PTH etching.
+                100% routed <span className="tech-ltr text-slate-900 dark:text-slate-200">180 × 125 mm</span> 2-layer (<span className="tech-ltr">F.Cu + B.Cu</span>) FR-4 board (
+                <span className="tech-ltr">{routed.segments.length}</span> tracks ≥ 0.60 mm, <span className="tech-ltr">{routed.vias.length}</span> plated vias,{' '}
+                <span className="tech-ltr">0</span> wire jumpers, <span className="tech-ltr">{totalDrcErrors}</span> DRC errors).
               </>
             )}
           </p>
@@ -133,7 +134,7 @@ export const KicadExportView: React.FC<KicadExportViewProps> = ({ locale = 'en' 
           className="type-control inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-sm font-semibold bg-amber-600 dark:bg-amber-500 text-white dark:text-slate-950 hover:bg-amber-700 dark:hover:bg-amber-400 transition-colors whitespace-normal sm:whitespace-nowrap text-center shrink-0 max-w-full cursor-pointer"
         >
           <FolderArchive className="w-4 h-4 shrink-0" />
-          <span>{isAr ? 'تحميل مشروع KiCad طبقة واحدة (.zip)' : 'Download 1-Layer KiCad + Sim (.zip)'}</span>
+          <span>{isAr ? 'تحميل مشروع KiCad ثنائي الطبقة (.zip)' : 'Download 2-Layer KiCad + Sim (.zip)'}</span>
         </button>
       </div>
 
@@ -154,16 +155,16 @@ export const KicadExportView: React.FC<KicadExportViewProps> = ({ locale = 'en' 
             {totalDrcErrors} Errors
           </div>
           <div className="mt-1 text-[11px] sm:text-xs font-mono text-slate-600 dark:text-slate-400">
-            0 shorts · ≥0.60mm gap · ≥0.80mm drill
+            0 shorts · ≥0.60mm gap · ≥0.65mm via
           </div>
         </div>
         <div className="py-3.5 sm:py-4 pe-3 sm:pe-4 md:px-5 min-w-0">
-          <div className="type-micro text-slate-500 dark:text-slate-400">Single-Layer Copper</div>
+          <div className="type-micro text-slate-500 dark:text-slate-400">Two-Layer Copper</div>
           <div className="mt-1.5 text-lg sm:text-2xl font-mono font-bold tabular-nums text-slate-900 dark:text-slate-100">
-            {routed.segments.length} B.Cu
+            {routed.segments.length} Segs
           </div>
           <div className="mt-1 text-[11px] sm:text-xs font-mono text-slate-600 dark:text-slate-400">
-            {routed.jumpers.length} wire jumpers · 0 F.Cu · 0 vias
+            {fcuSegments.length} F.Cu · {bcuSegments.length} B.Cu · {routed.vias.length} vias
           </div>
         </div>
         <div className="py-3.5 sm:py-4 ps-3 md:ps-5 min-w-0">
@@ -172,7 +173,7 @@ export const KicadExportView: React.FC<KicadExportViewProps> = ({ locale = 'en' 
             {BOARD_W_MM} × {BOARD_H_MM} mm
           </div>
           <div className="mt-1 text-[11px] sm:text-xs font-mono text-slate-600 dark:text-slate-400">
-            {components.length} THT + {routed.jumpers.length} JMP · 1.60mm+ B.Cu pads
+            {components.length} THT · 0 Wire Jumpers · Plated PTH
           </div>
         </div>
       </div>
@@ -184,33 +185,32 @@ export const KicadExportView: React.FC<KicadExportViewProps> = ({ locale = 'en' 
             <Box className="w-3.5 h-3.5 shrink-0" />
             <span>
               {isAr
-                ? 'تصنيع مصري بدون PTH · معاينة 3D (Alt+3) + محاكاة ngspice'
-                : 'Local Non-PTH Fab Ready · 3D Viewer (Alt+3) + ngspice Simulation'}
+                ? 'تصنيع احترافي ثنائي الطبقة · معاينة 3D (Alt+3) + محاكاة ngspice'
+                : '2-Layer Plated PCB Ready · 3D Viewer (Alt+3) + ngspice Simulation'}
             </span>
           </div>
           <h2 className="type-section text-slate-900 dark:text-slate-100">
             {isAr ? (
               <>
-                مشروع <span className="tech-ltr">KiCad 1-Layer</span> (<span className="tech-ltr">{components.length}</span> قطعة +{' '}
-                <span className="tech-ltr">{routed.jumpers.length}</span> وصلة سلك + محاكاة <span className="tech-ltr">ngspice</span>)
+                مشروع <span className="tech-ltr">KiCad 2-Layer</span> (<span className="tech-ltr">{components.length}</span> قطعة +{' '}
+                <span className="tech-ltr">{routed.vias.length}</span> ثقوب توصيل + محاكاة <span className="tech-ltr">ngspice</span>)
               </>
             ) : (
               <>
-                KiCad 1-Layer B.Cu + Simulation Edition ({components.length} Parts · {routed.jumpers.length} Wire Jumpers · {OFFICIAL_3D_MODEL_COUNT} 3D Models)
+                KiCad 2-Layer F.Cu + B.Cu Edition ({components.length} Parts · {routed.vias.length} Vias · {OFFICIAL_3D_MODEL_COUNT} 3D Models)
               </>
             )}
           </h2>
           <p className="type-body text-slate-600 dark:text-slate-400">
             {isAr ? (
               <>
-                لوحة أحادية الطبقة السفلية فقط (<span className="tech-ltr">B.Cu ≥0.60mm</span>) بعزل <span className="tech-ltr">≥0.60mm</span> وثقوب{' '}
-                <span className="tech-ltr">≥0.80mm</span> مع وسادات لحام <span className="tech-ltr">1.60mm+</span> متوافقة مع الورش المحلية والطباعة الحرارية، ومربوطة بالكامل مع{' '}
+                لوحة مطلية ثنائية الطبقة (<span className="tech-ltr">F.Cu + B.Cu ≥0.60mm</span>) بعزل <span className="tech-ltr">≥0.60mm</span> وثقوب مطلية بدون أي أسلاك خارجية على الوجه العلوي، ومربوطة بالكامل مع{' '}
                 <span className="tech-ltr text-slate-900 dark:text-slate-200">logicbench_0_100_3d.kicad_sch</span> ومحاكاة{' '}
                 <span className="tech-ltr text-slate-900 dark:text-slate-200">ngspice</span>.
               </>
             ) : (
               <>
-                100% single-sided bottom-only (<span className="tech-ltr">B.Cu</span>) board engineered with ≥ 0.60 mm tracks, ≥ 0.60 mm clearances, ≥ 0.80 mm drills, and 1.60 mm+ non-PTH solder pads — bundled with{' '}
+                100% double-sided (<span className="tech-ltr">F.Cu + B.Cu</span>) plated through-hole board engineered with ≥ 0.60 mm tracks, ≥ 0.60 mm clearances, and 0 external wires — bundled with{' '}
                 <span className="tech-ltr text-slate-900 dark:text-slate-200">{'${KICAD8_3DMODEL_DIR}'}</span> 3D models, ngspice schematic (
                 <span className="tech-ltr text-slate-900 dark:text-slate-200">.kicad_sch</span>), and pre-configured simulator workbook.
               </>
@@ -225,31 +225,31 @@ export const KicadExportView: React.FC<KicadExportViewProps> = ({ locale = 'en' 
             className="type-control inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-sm font-semibold bg-cyan-600 dark:bg-cyan-500 text-white dark:text-slate-950 hover:bg-cyan-700 dark:hover:bg-cyan-400 transition-colors whitespace-normal sm:whitespace-nowrap text-center cursor-pointer"
           >
             <Box className="w-4 h-4 shrink-0" />
-            <span>{isAr ? 'تحميل حزمة KiCad الطبقة الواحدة (.zip)' : 'Download 1-Layer KiCad + Sim (.zip)'}</span>
+            <span>{isAr ? 'تحميل حزمة KiCad ثنائية الطبقة (.zip)' : 'Download 2-Layer KiCad + Sim (.zip)'}</span>
           </button>
         </div>
       </div>
 
-      {/* Main Two-Column Grid: True Routed 1-Layer KiCad PCB Viewer + Package Manifest */}
+      {/* Main Two-Column Grid: True Routed 2-Layer KiCad PCB Viewer + Package Manifest */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
-        {/* Left 2 Columns: Exact Routed B.Cu & Top Wire Jumpers KiCad Preview */}
+        {/* Left 2 Columns: Exact Routed F.Cu & B.Cu KiCad Preview */}
         <div className="lg:col-span-2 min-w-0 bg-white dark:bg-[#111620] border border-slate-200 dark:border-slate-800/90 rounded-md overflow-hidden shadow-2xs dark:shadow-none">
           <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 border-b border-slate-200 dark:border-slate-800/90 bg-slate-50 dark:bg-[#0D1119]" dir="ltr">
             <div className="flex flex-wrap items-center gap-2 text-xs font-mono text-slate-800 dark:text-slate-200 min-w-0">
               <Layers className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400 shrink-0" />
               <span className="truncate">logicbench_0_100_3d.kicad_pcb</span>
               <span className="hairline-sep hidden sm:inline-block" aria-hidden="true" />
-              <span className="text-slate-500 dark:text-slate-400">180.0 × 125.0 mm · 1-Layer B.Cu + Jumpers</span>
+              <span className="text-slate-500 dark:text-slate-400">180.0 × 125.0 mm · 2-Layer F.Cu + B.Cu</span>
             </div>
             <div className="flex items-center gap-4 text-xs font-mono">
-              <label className="flex items-center gap-1.5 text-cyan-700 dark:text-cyan-300 cursor-pointer font-medium">
+              <label className="flex items-center gap-1.5 text-red-600 dark:text-red-400 cursor-pointer font-medium">
                 <input
                   type="checkbox"
-                  checked={showJumpers}
-                  onChange={(e) => setShowJumpers(e.target.checked)}
-                  className="accent-cyan-600 dark:accent-cyan-400"
+                  checked={showFCu}
+                  onChange={(e) => setShowFCu(e.target.checked)}
+                  className="accent-red-600 dark:accent-red-400"
                 />
-                Top Jumpers (JMP1–{routed.jumpers.length})
+                F.Cu (Top ≥0.60mm)
               </label>
               <label className="flex items-center gap-1.5 text-blue-700 dark:text-blue-300 cursor-pointer font-medium">
                 <input
@@ -269,7 +269,7 @@ export const KicadExportView: React.FC<KicadExportViewProps> = ({ locale = 'en' 
               viewBox={`-5 -5 ${BOARD_W_MM + 10} ${BOARD_H_MM + 10}`}
               className="w-full h-auto block"
               role="img"
-              aria-label="KiCad 180 by 125 millimeter routed 1-layer B.Cu PCB preview"
+              aria-label="KiCad 180 by 125 millimeter routed 2-layer F.Cu and B.Cu PCB preview"
             >
               {/* B.Cu GND Copper Pour Area */}
               <rect
@@ -295,8 +295,8 @@ export const KicadExportView: React.FC<KicadExportViewProps> = ({ locale = 'en' 
 
               {/* B.Cu Routed Bottom Copper Tracks (>=0.60mm) */}
               {showBCu && (
-                <g stroke="#3B82F6" strokeLinecap="round" opacity={0.92}>
-                  {routed.segments.map((s, idx) => (
+                <g stroke="#3B82F6" strokeLinecap="round" opacity={0.9}>
+                  {bcuSegments.map((s, idx) => (
                     <line
                       key={`b-${idx}`}
                       x1={s.x1}
@@ -309,26 +309,29 @@ export const KicadExportView: React.FC<KicadExportViewProps> = ({ locale = 'en' 
                 </g>
               )}
 
-              {/* Top Wire Jumpers (JMP1..JMPN insulated solid-core bridges + 1.60mm B.Cu pads) */}
-              {showJumpers && (
+              {/* F.Cu Routed Top Copper Tracks (>=0.60mm) */}
+              {showFCu && (
+                <g stroke="#EF4444" strokeLinecap="round" opacity={0.85}>
+                  {fcuSegments.map((s, idx) => (
+                    <line
+                      key={`f-${idx}`}
+                      x1={s.x1}
+                      y1={s.y1}
+                      x2={s.x2}
+                      y2={s.y2}
+                      strokeWidth={s.width}
+                    />
+                  ))}
+                </g>
+              )}
+
+              {/* Plated Vias bridging F.Cu <-> B.Cu */}
+              {(showFCu || showBCu) && (
                 <g>
-                  {routed.jumpers.map((j) => (
-                    <g key={j.id}>
-                      <line
-                        x1={j.x1}
-                        y1={j.y1}
-                        x2={j.x2}
-                        y2={j.y2}
-                        stroke="#22D3EE"
-                        strokeWidth={0.55}
-                        strokeDasharray="1.1 0.65"
-                        strokeLinecap="round"
-                        opacity={0.92}
-                      />
-                      <circle cx={j.x1} cy={j.y1} r={j.padSize / 2} fill="#EAB308" />
-                      <circle cx={j.x1} cy={j.y1} r={j.drill / 2} fill="#070A0F" />
-                      <circle cx={j.x2} cy={j.y2} r={j.padSize / 2} fill="#EAB308" />
-                      <circle cx={j.x2} cy={j.y2} r={j.drill / 2} fill="#070A0F" />
+                  {routed.vias.map((v, idx) => (
+                    <g key={`via-${idx}`}>
+                      <circle cx={v.x} cy={v.y} r={v.size / 2} fill="#EAB308" />
+                      <circle cx={v.x} cy={v.y} r={v.drill / 2} fill="#070A0F" />
                     </g>
                   ))}
                 </g>
@@ -342,7 +345,7 @@ export const KicadExportView: React.FC<KicadExportViewProps> = ({ locale = 'en' 
                 </g>
               ))}
 
-              {/* All 85 Footprints (Courtyards + Actual B.Cu Pads + Ref Labels) */}
+              {/* All 85 Footprints (Courtyards + Plated PTH Pads + Ref Labels) */}
               {components.map((c) => {
                 const [cx1, cy1, cx2, cy2] = getLocalCourtyard(c.kind);
                 const pads = getLocalPads(c.kind);
@@ -385,8 +388,8 @@ export const KicadExportView: React.FC<KicadExportViewProps> = ({ locale = 'en' 
           </div>
 
           <div className="px-4 py-2.5 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0D1119] flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-slate-600 dark:text-slate-400">
-            <span>Blue: B.Cu Bottom Copper (≥0.60mm) + GND Pour · Cyan Dashed: Top Wire Jumpers (JMP1–{routed.jumpers.length})</span>
-            <span>0 F.Cu tracks · 0 vias · Non-PTH ≥0.60mm gap &amp; ≥0.80mm drill</span>
+            <span>Red: F.Cu Top Copper (≥0.60mm) · Blue: B.Cu Bottom Copper (≥0.60mm) + GND Pour · Gold: Plated Vias</span>
+            <span>{routed.vias.length} vias · 0 wire jumpers · PTH ≥0.60mm gap &amp; ≥0.65mm drill</span>
           </div>
         </div>
 
@@ -394,26 +397,26 @@ export const KicadExportView: React.FC<KicadExportViewProps> = ({ locale = 'en' 
         <div className="min-w-0 bg-white dark:bg-[#111620] border border-slate-200 dark:border-slate-800 rounded-lg p-4 sm:p-5 flex flex-col gap-5 shadow-2xs dark:shadow-none">
           <div>
             <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100 mb-1">
-              {isAr ? 'محتويات حزمة KiCad الطبقة الواحدة' : 'KiCad 1-Layer Archive Contents'}
+              {isAr ? 'محتويات حزمة KiCad ثنائية الطبقة' : 'KiCad 2-Layer Archive Contents'}
             </h2>
             <p className="text-xs text-slate-600 dark:text-slate-400">
               {isAr
-                ? 'جميع ملفات التصنيع والوصلات السلكية ومخطط ngspice في حزمة واحدة جاهزة للتصنيع المحلي.'
-                : 'Single-layer B.Cu PCB, Top Wire Jumper schematic/BOM, ngspice simulation, and local etching files in one bundle.'}
+                ? 'جميع ملفات التصنيع ثنائية الطبقة والمخطط ومحاكاة ngspice في حزمة واحدة.'
+                : '2-layer F.Cu + B.Cu PCB, A0 schematic, BOM, ngspice simulation, and Gerber-ready files in one bundle.'}
             </p>
           </div>
 
           <ul className="divide-y divide-slate-200/80 dark:divide-slate-800/80 border-y border-slate-200 dark:border-slate-800 text-xs font-mono" dir="ltr">
             {[
               ['logicbench_0_100_3d.kicad_pro', 'Project (0.60mm DRC)'],
-              ['logicbench_0_100_3d.kicad_sch', 'A0 Sch + JMP1–' + routed.jumpers.length],
-              ['logicbench_0_100_3d.kicad_pcb', '1-Layer B.Cu PCB'],
+              ['logicbench_0_100_3d.kicad_sch', 'A0 Schematic'],
+              ['logicbench_0_100_3d.kicad_pcb', '2-Layer F.Cu+B.Cu PCB'],
               ['logicbench_0_100_3d.lib', 'ngspice Models'],
               ['logicbench_0_100_3d.wbk', 'Sim Workbook'],
               ['logicbench_0_100_3d.net', 'Netlist (E)'],
-              ['logicbench_0_100_bom_jlcpcb.csv', 'BOM + Jumpers'],
-              ['logicbench_0_100_cpl.csv', 'Placements + JMP'],
-              ['README_KICAD_3D.txt', 'Local Etch Guide'],
+              ['logicbench_0_100_bom_jlcpcb.csv', 'BOM (85 THT Parts)'],
+              ['logicbench_0_100_cpl.csv', 'CPL Placements'],
+              ['README_KICAD_3D.txt', '2-Layer Fab Guide'],
             ].map(([fname, role]) => (
               <li key={fname} className="py-2 flex items-center justify-between gap-2">
                 <span className="text-slate-900 dark:text-slate-100 truncate">{fname}</span>
@@ -428,11 +431,11 @@ export const KicadExportView: React.FC<KicadExportViewProps> = ({ locale = 'en' 
             className="type-control w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-sm font-semibold bg-amber-600 dark:bg-amber-500 text-white dark:text-slate-950 hover:bg-amber-700 dark:hover:bg-amber-400 transition-colors cursor-pointer"
           >
             <FolderArchive className="w-4 h-4 shrink-0" />
-            <span>{isAr ? 'تحميل مشروع KiCad طبقة واحدة (.zip)' : 'Download 1-Layer KiCad (.zip)'}</span>
+            <span>{isAr ? 'تحميل مشروع KiCad ثنائي الطبقة (.zip)' : 'Download 2-Layer KiCad (.zip)'}</span>
           </button>
 
           <div className="pt-4 border-t border-slate-200 dark:border-slate-800">
-            <h3 className="text-xs font-semibold text-slate-800 dark:text-slate-200 mb-2">KiCad 8/9 &amp; Local Non-PTH Fabrication Steps</h3>
+            <h3 className="text-xs font-semibold text-slate-800 dark:text-slate-200 mb-2">KiCad 8/9 &amp; 2-Layer PCB Fabrication Steps</h3>
             <ol className="text-xs text-slate-600 dark:text-slate-400 space-y-1.5 list-decimal list-inside leading-relaxed">
               <li>
                 Unzip and open <code className="font-mono text-slate-900 dark:text-slate-200">logicbench_0_100_3d.kicad_pro</code>.
@@ -447,18 +450,18 @@ export const KicadExportView: React.FC<KicadExportViewProps> = ({ locale = 'en' 
                 <strong className="text-slate-900 dark:text-slate-200">Inspect → Run DRC</strong> (0 errors).
               </li>
               <li>
-                Plot <strong className="text-slate-900 dark:text-slate-200">B.Cu, B.Mask, F.SilkS, Edge.Cuts + Drill</strong> for local etching / CNC / toner-transfer, and solder insulated wire bridges for <code className="font-mono text-slate-900 dark:text-slate-200">JMP1–JMP{routed.jumpers.length}</code> on the top side.
+                Plot <strong className="text-slate-900 dark:text-slate-200">F.Cu, B.Cu, F.Mask, B.Mask, F.SilkS, Edge.Cuts + Drill</strong> Gerbers for 2-layer plated green PCB manufacturing.
               </li>
             </ol>
           </div>
         </div>
       </div>
 
-      {/* Rev C-1L Hardware Electrical & Non-PTH Audit Checklist */}
+      {/* Rev C-2L Hardware Electrical & 2-Layer Audit Checklist */}
       <div>
         <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100 mb-3 flex items-center gap-2">
           <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-          DRC-Verified 1-Layer B.Cu Routing &amp; Local Non-PTH Audit
+          DRC-Verified 2-Layer F.Cu + B.Cu Routing &amp; Hardware Audit
         </h2>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {auditFixes.map((fix) => (
