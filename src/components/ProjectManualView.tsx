@@ -2165,7 +2165,7 @@ export const ProjectManualView: React.FC<ProjectManualViewProps> = ({
 
             <div className="w-full max-w-[820px] mx-auto relative aspect-[1600/738] overflow-hidden rounded-[2px] border border-slate-200 bg-slate-100 print:max-w-full print:border-slate-400">
               <img
-                src="/assets/aistudio/image_94470a37.png"
+                src="/assets/pcb-prototype.png"
                 alt="Assembled 2-layer plated green PCB prototype of the 0/100 BCD Up/Down Counter (Muhammad Mahran TH-3/4260005)"
                 className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 -rotate-90 w-[46.125%] max-w-none h-auto block"
               />
